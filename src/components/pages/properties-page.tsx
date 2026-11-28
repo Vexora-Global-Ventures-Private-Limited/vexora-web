@@ -3,7 +3,8 @@
 import { useCityNames } from "@/components/property/search-suggest"
 import { useEffect, useMemo, useState } from "react"
 import { motion } from "framer-motion"
-import Image from "next/image"
+import Link from "next/link"
+import { ListingImage } from "@/components/property/listing-image"
 import {
   MapPin, Bed, Maximize2, BadgeCheck, Crown, Star, ArrowUpRight,
   Search, SlidersHorizontal, ChevronDown, ChevronLeft, ChevronRight, ArrowLeft, X, Heart, Globe2,
@@ -240,7 +241,6 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
     })
   }
 
-  const openListing = (p: ApiProperty) => router.push(ROUTES.propertyDetail(p.slug))
 
   return (
     <div className="min-h-screen bg-brand-surface">
@@ -458,17 +458,6 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
                         visible: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] as const } },
                       }}
                       whileHover={{ y: -6 }}
-                      onClick={() => openListing(p)}
-                      onKeyDown={(e) => {
-                        if (e.target !== e.currentTarget) return
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault()
-                          openListing(p)
-                        }
-                      }}
-                      role="link"
-                      tabIndex={0}
-                      aria-label={`${p.title}, ${p.price}, ${p.location}`}
                       data-cursor="view"
                       className={
                         "group relative cursor-pointer overflow-hidden bg-card transition-shadow hover:shadow-2xl hover:shadow-brand-primary/15 " +
@@ -476,7 +465,7 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
                       }
                     >
                       <div className="relative aspect-[4/3] overflow-hidden">
-                        <Image src={p.image} alt={p.title} fill sizes="(min-width: 1024px) 33vw, 50vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
+                        <ListingImage src={p.image} alt={p.title} fill sizes="(min-width: 1024px) 33vw, 50vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
                         <div className="absolute inset-0 bg-gradient-to-t from-ink-black/50 to-transparent" />
                         <div className="absolute inset-x-3 top-3 flex gap-1.5">
                           {p.priority === "Sponsored" && (
@@ -505,7 +494,7 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
                           aria-pressed={saved}
                           aria-label={saved ? "Remove from shortlist" : "Add to shortlist"}
                           className={
-                            "absolute bottom-3 right-3 grid h-9 w-9 place-items-center rounded-full backdrop-blur-sm hover:bg-card " +
+                            "absolute bottom-3 right-3 z-10 grid h-9 w-9 place-items-center rounded-full backdrop-blur-sm hover:bg-card " +
                             (saved ? "bg-card text-brand-primary-dark" : "bg-card/85 text-brand-secondary/70")
                           }
                         >
@@ -514,7 +503,17 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
                       </div>
                       <div className="p-5">
                         <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-primary-dark">{p.type}</span>
-                        <h3 className="mt-1.5 line-clamp-2 font-serif text-lg font-bold text-brand-secondary">{p.title}</h3>
+                        <h3 className="mt-1.5 line-clamp-2 font-serif text-lg font-bold text-brand-secondary">
+                          {/* Stretched real link: the whole card opens the listing, and
+                              middle-click / open-in-new-tab / crawlers all work. */}
+                          <Link
+                            href={ROUTES.propertyDetail(p.slug)}
+                            aria-label={`${p.title}, ${p.price}, ${p.location}`}
+                            className="after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-brand-primary"
+                          >
+                            {p.title}
+                          </Link>
+                        </h3>
                         <div className="mt-2 flex items-center gap-1 text-sm text-brand-secondary/60">
                           <MapPin className="h-3.5 w-3.5 text-brand-primary-dark" /> <span className="truncate">{p.location}</span>
                         </div>

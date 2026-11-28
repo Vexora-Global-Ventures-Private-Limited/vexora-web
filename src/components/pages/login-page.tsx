@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import Image from "next/image"
+import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
   ArrowLeft, Lock, Phone, Mail, ArrowRight, ShieldCheck, Sparkles, CheckCircle2,
@@ -391,7 +392,9 @@ export function LoginPage() {
                   </button>
 
                   <p className="mt-6 text-center text-[11px] leading-relaxed text-brand-secondary/50">
-                    By continuing you agree to VXP&apos;s Terms &amp; Privacy Policy.
+                    By continuing you agree to VXP&apos;s{" "}
+                    <Link href={ROUTES.terms} target="_blank" className="underline hover:text-brand-secondary">Terms</Link> &amp;{" "}
+                    <Link href={ROUTES.privacy} target="_blank" className="underline hover:text-brand-secondary">Privacy Policy</Link>.
                     <br />
                     No commissions. No settlement. Visibility &amp; leads only.
                   </p>

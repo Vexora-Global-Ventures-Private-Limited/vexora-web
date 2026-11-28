@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react"
 import { motion, AnimatePresence } from "framer-motion"
+import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
   ArrowLeft, ArrowRight, Lock, Mail, Check, Sparkles, User,
@@ -16,6 +17,7 @@ import { isValidEmail, isValidIndianMobile } from "@/lib/profile-options"
 import { OtpCodeInput, emptyOtp, formatCountdown } from "@/components/site/otp-code-input"
 import { GoogleIcon } from "@/components/icons/google-icon"
 import { useGuestGuard } from "@/lib/use-session-guard"
+import { Checkbox } from "@/components/ui/checkbox"
 import type { OtpChannel } from "@/store/api/authApi"
 
 
@@ -63,6 +65,9 @@ export function SignupPage() {
   const [formError, setFormError] = useState<string | null>(null)
   // Signup attempt for a number/email that already has an account — offer login instead of a dead end.
   const [alreadyRegistered, setAlreadyRegistered] = useState(false)
+  // Required before any sign-up method (mobile, email or Google). Kept as one
+  // flag so the accepted consent version can be sent later (task D42).
+  const [consentAccepted, setConsentAccepted] = useState(false)
   // The current code can't succeed any more (expired / used / too many tries).
   const [codeLocked, setCodeLocked] = useState(false)
   const [resendCooldown, setResendCooldown] = useState(0)
@@ -106,7 +111,7 @@ export function SignupPage() {
   }
 
   const handleSendMobileOtp = async () => {
-    if (!phoneValid || isSigningUp) return
+    if (!phoneValid || isSigningUp || !consentAccepted) return
     setFormError(null)
     setAlreadyRegistered(false)
     try {
@@ -302,7 +307,7 @@ export function SignupPage() {
                     type="submit"
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
-                    disabled={!phoneValid || isSigningUp}
+                    disabled={!phoneValid || isSigningUp || !consentAccepted}
                     className="btn-gold mt-6 flex w-full items-center justify-center gap-2 overflow-hidden py-3.5 text-sm font-bold disabled:opacity-50"
                   >
                     <span className="relative z-10 flex items-center gap-2">
@@ -324,7 +329,8 @@ export function SignupPage() {
                       setAlreadyRegistered(false)
                       setStep("email")
                     }}
-                    className="flex items-center justify-center gap-2 border border-brand-border-light bg-card py-3 text-xs font-bold text-brand-secondary hover:bg-brand-surface"
+                    disabled={!consentAccepted}
+                    className="flex items-center justify-center gap-2 border border-brand-border-light bg-card py-3 text-xs font-bold text-brand-secondary hover:bg-brand-surface disabled:opacity-50"
                   >
                     <Mail className="h-3.5 w-3.5 text-brand-primary-dark" /> Email
                   </button>
@@ -351,7 +357,7 @@ export function SignupPage() {
                           setStep("google-loading")
                           trigger()
                         }}
-                        disabled={disabled}
+                        disabled={disabled || !consentAccepted}
                         title={disabled ? "Google sign-in is not configured yet" : undefined}
                         className="flex items-center justify-center gap-2 border border-brand-border-light bg-card py-3 text-xs font-bold text-brand-secondary hover:bg-brand-surface disabled:opacity-50"
                       >
@@ -361,9 +367,24 @@ export function SignupPage() {
                   </GoogleSignInButton>
                 </div>
 
-                <p className="mt-6 text-center text-[11px] leading-relaxed text-brand-secondary/50">
-                  By continuing you agree to VXP&apos;s Terms &amp; Privacy Policy.
-                  <br />
+                <div className="mt-6 flex items-start gap-2.5 text-left">
+                  <Checkbox
+                    id="signup-consent"
+                    checked={consentAccepted}
+                    onCheckedChange={(v) => setConsentAccepted(v === true)}
+                    className="mt-0.5"
+                  />
+                  <label htmlFor="signup-consent" className="text-[11px] leading-relaxed text-brand-secondary/70">
+                    I agree to VXP&apos;s{" "}
+                    <Link href={ROUTES.terms} target="_blank" className="font-semibold text-brand-primary-dark underline">Terms</Link>{" "}
+                    and{" "}
+                    <Link href={ROUTES.privacy} target="_blank" className="font-semibold text-brand-primary-dark underline">Privacy Policy</Link>.
+                  </label>
+                </div>
+                {!consentAccepted && (
+                  <p className="mt-1.5 text-[11px] text-brand-secondary/50">Tick the box above to sign up with mobile, email or Google.</p>
+                )}
+                <p className="mt-4 text-center text-[11px] leading-relaxed text-brand-secondary/50">
                   No commissions. No settlement. Visibility &amp; leads only.
                 </p>
 

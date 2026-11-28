@@ -23,11 +23,12 @@ const residenceLinks: FooterLink[] = [
 ]
 
 const companyLinks: FooterLink[] = [
-  { label: "About VXP", href: null },
+  { label: "About VXP", href: ROUTES.about },
   { label: "Careers", href: null },
   { label: "Press", href: null },
   { label: "Contact", href: "mailto:care@vxp.in" },
   { label: "Partner with us", href: ROUTES.signup },
+  { label: "Help", href: ROUTES.help },
 ]
 
 const socials = ["Instagram", "LinkedIn", "X", "YouTube"]
@@ -193,9 +194,9 @@ export function SiteFooter() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            {/* Legal pages don't exist yet (see review notes) — plain text until they do. */}
-            <span className="text-white/25" title="Coming soon">Privacy</span>
-            <span className="text-white/25" title="Coming soon">Terms</span>
+            <Link href={ROUTES.privacy} className="hover:text-white/70">Privacy</Link>
+            <Link href={ROUTES.terms} className="hover:text-white/70">Terms</Link>
+            <Link href={ROUTES.refundPolicy} className="hover:text-white/70">Refunds</Link>
           </div>
         </div>
       </div>

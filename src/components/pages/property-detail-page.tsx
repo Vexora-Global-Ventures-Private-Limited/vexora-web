@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import Image from "next/image"
+import { canOptimizeImage } from "@/lib/image-hosts"
 import {
   ArrowLeft, MapPin, Bed, Maximize2, BadgeCheck, Crown, Star, Phone,
   MessageCircle, Share2, Heart, Calendar, Building2, CheckCircle2, ChevronRight,
@@ -435,7 +436,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
               className="cursor-pointer"
             >
               <TiltCard max={4} scale={1.01} className="group relative aspect-[16/10] overflow-hidden">
-                <Image src={property.galleryImages[0]} alt={property.title} fill sizes="(min-width: 1024px) 66vw, 100vw" className="object-cover" />
+                <Image src={property.galleryImages[0]} unoptimized={!canOptimizeImage(property.galleryImages[0])} alt={property.title} fill sizes="(min-width: 1024px) 66vw, 100vw" className="object-cover" />
                 <div className="absolute inset-0 bg-gradient-to-t from-ink-black/30 to-transparent" />
                 <div className="absolute inset-0 flex items-center justify-center bg-ink-black/0 opacity-0 transition-all duration-300 group-hover:bg-ink-black/20 group-hover:opacity-100">
                   <span className="flex items-center gap-1.5 bg-card px-4 py-2 text-xs font-bold text-brand-secondary">
@@ -454,7 +455,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
             {property.galleryImages.slice(1, 3).map((src, i) => (
               <Reveal key={src + i} direction="up" delay={0.15 + i * 0.05}>
                 <button onClick={() => openGallery(i + 1)} className="group relative block aspect-[16/10] w-full overflow-hidden">
-                  <Image src={src} alt={`${property.title} — photo ${i + 2}`} fill sizes="33vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
+                  <Image src={src} unoptimized={!canOptimizeImage(src)} alt={`${property.title} — photo ${i + 2}`} fill sizes="33vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
                   <div className="absolute inset-0 bg-gradient-to-t from-ink-black/40 to-transparent" />
                 </button>
               </Reveal>
@@ -844,7 +845,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
                     className="relative h-full w-full"
                   >
                     <Image
-                      src={property.galleryImages[galleryIndex]}
+                      src={property.galleryImages[galleryIndex]} unoptimized={!canOptimizeImage(property.galleryImages[galleryIndex])}
                       alt={`${property.title} — photo ${galleryIndex + 1}`}
                       fill
                       sizes="100vw"
@@ -1153,7 +1154,7 @@ function SimilarProperties({ property }: { property: ApiProperty }) {
             className="group cursor-pointer overflow-hidden bg-card ring-1 ring-brand-border-light hover:ring-brand-primary/40"
           >
             <div className="relative aspect-[4/3] overflow-hidden">
-              <Image src={p.image} alt={p.title} fill sizes="33vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
+              <Image src={p.image} unoptimized={!canOptimizeImage(p.image)} alt={p.title} fill sizes="33vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
               <div className="absolute inset-0 bg-gradient-to-t from-ink-black/40 to-transparent" />
               <div className="absolute bottom-3 left-3 font-serif text-lg font-bold text-white">{p.price}</div>
             </div>
