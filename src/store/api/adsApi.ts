@@ -12,7 +12,8 @@ export type Ad = {
   listingId?: string
   projectId?: string
   targetCity?: string
-  status: "draft" | "pending_payment" | "pending_review" | "active" | "paused" | "rejected" | "expired" | string
+  // After the run window ends the backend sets "completed" (Q7, ads.repository.ts); "expired" is kept for older rows.
+  status: "draft" | "pending_payment" | "pending_review" | "active" | "paused" | "rejected" | "completed" | "expired" | string
   packageId?: string
   /** Price snapshotted from the package when it was picked. */
   amountPaise?: number
