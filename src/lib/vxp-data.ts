@@ -215,7 +215,7 @@ export const membershipTiers: MembershipTier[] = [
       "Lead Management with pipeline",
       "Analytics: views, calls, WhatsApp, enquiries",
       "Conversion reports",
-      "Co-broking with other Jupiter partners",
+      "Co-broking with other Jupiter partners (coming soon)",
     ],
     crmModules: ["Buyers", "Sellers", "Investors", "Notes", "Meetings"],
     popular: true,

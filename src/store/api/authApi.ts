@@ -141,6 +141,5 @@ export const {
   useSignupMutation,
   useGoogleLoginMutation,
   useLogoutMutation,
-  useGetMeQuery,
   useLazyGetMeQuery,
 } = authApi

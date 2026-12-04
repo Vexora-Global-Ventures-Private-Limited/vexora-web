@@ -12,13 +12,16 @@ export type Ad = {
   listingId?: string
   projectId?: string
   targetCity?: string
-  status: "draft" | "pending_payment" | "pending_review" | "active" | "paused" | "rejected" | "expired" | string
+  // After the run window ends the backend sets "completed" (Q7, ads.repository.ts); "expired" is kept for older rows.
+  status: "draft" | "pending_payment" | "pending_review" | "active" | "paused" | "rejected" | "completed" | "expired" | string
   packageId?: string
   /** Price snapshotted from the package when it was picked. */
   amountPaise?: number
   startsAt?: string
   endsAt?: string
   rejectionReason?: string
+  /** Returned by GET /ads/mine and GET /ads/{id} (backend, 2026-10-31). */
+  creatives?: AdCreative[]
   createdAt: string
   [key: string]: unknown
 }
@@ -39,6 +42,18 @@ export type ServedAd = {
 }
 
 const httpsOrNull = (v: unknown) => (typeof v === "string" && /^https:\/\//i.test(v.trim()) ? v.trim() : null)
+
+/**
+ * An ad's image + click-through link, from the creatives the API returns on
+ * the owner's own ads. The image is stored as a full https URL in
+ * `cloudinaryPublicId`. Null when the ad has no image creative yet.
+ */
+export function adCreative(ad: Ad): { imageUrl: string; targetUrl: string | null } | null {
+  const creative = (ad.creatives ?? []).find((c) => c.mediaType === "image") ?? ad.creatives?.[0]
+  const imageUrl = httpsOrNull(creative?.cloudinaryPublicId)
+  if (!imageUrl) return null
+  return { imageUrl, targetUrl: httpsOrNull(creative?.targetUrl) }
+}
 
 function toServedAd(raw: Record<string, unknown> | null | undefined): ServedAd | null {
   if (!raw) return null

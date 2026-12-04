@@ -176,7 +176,6 @@ export const baseApi = createApi({
     "Shortlist",
     "Membership",
     "Listing",
-    "ListingMedia",
     "MyListings",
     "ListingQuota",
     "BuilderProfile",

@@ -4,9 +4,8 @@ export type ListingStatus = "draft" | "pending_review" | "live" | "rejected" | "
 
 /**
  * Owner-side listing document (camelCase, unlike SearchDocument).
- * `media` added by the backend 2026-10-31 — GET /listings/{id} and
- * /listings/mine both embed it directly now (the old reorder-hack
- * `getListingMedia` query below predates this and is no longer needed).
+ * GET /listings/{id} and /listings/mine embed the photos as `media`
+ * (backend, 2026-10-31) — read them from there.
  */
 export type Listing = {
   _id: string
@@ -57,7 +56,7 @@ export type ListingMedia = {
 
 // POST /media appends and restarts positions at 0, so ties are common —
 // break them by upload time.
-function sortMedia(media: ListingMedia[]): ListingMedia[] {
+export function sortMedia(media: ListingMedia[]): ListingMedia[] {
   return [...media].sort((a, b) => a.position - b.position || (a.createdAt ?? "").localeCompare(b.createdAt ?? ""))
 }
 
@@ -154,33 +153,17 @@ export const listingsApi = baseApi.injectEndpoints({
     saveListingMedia: builder.mutation<{ listing: Listing; media: ListingMedia[] }, { id: string; urls: string[] }>({
       query: ({ id, urls }) => ({ url: `/api/v1/listings/${id}/media`, method: "POST", body: { urls } }),
       transformResponse: (res: { data: { listing: Listing; media: ListingMedia[] } }) => res.data,
-      invalidatesTags: (_r, _e, { id }) => [{ type: "Listing", id }, { type: "ListingMedia", id }, "MyListings"],
-    }),
-    /**
-     * The listing's saved photos, cover first — via the reorder
-     * endpoint with an empty order (changes nothing, just returns the
-     * list), since there's still no dedicated GET /listings/{id}/media.
-     *
-     * Superseded 2026-10-31: GET /listings/{id} and /listings/mine now
-     * embed `media` directly (Listing.media) — read it from there
-     * instead for anything that already has the listing loaded. This
-     * query is only still useful for a screen that has just the id
-     * and nothing else.
-     */
-    getListingMedia: builder.query<ListingMedia[], string>({
-      query: (id) => ({ url: `/api/v1/listings/${id}/media/reorder`, method: "PATCH", body: { order: [] } }),
-      transformResponse: (res: { data: { media: ListingMedia[] } }) => sortMedia(res.data.media),
-      providesTags: (_r, _e, id) => [{ type: "ListingMedia", id }],
+      invalidatesTags: (_r, _e, { id }) => [{ type: "Listing", id }, "MyListings"],
     }),
     reorderListingMedia: builder.mutation<{ media: ListingMedia[] }, { id: string; order: string[] }>({
       query: ({ id, order }) => ({ url: `/api/v1/listings/${id}/media/reorder`, method: "PATCH", body: { order } }),
       transformResponse: (res: { data: { media: ListingMedia[] } }) => res.data,
-      invalidatesTags: (_r, _e, { id }) => [{ type: "ListingMedia", id }],
+      invalidatesTags: (_r, _e, { id }) => [{ type: "Listing", id }, "MyListings"],
     }),
     deleteListingMedia: builder.mutation<{ media: ListingMedia[] }, { id: string; mediaId: string }>({
       query: ({ id, mediaId }) => ({ url: `/api/v1/listings/${id}/media/${mediaId}`, method: "DELETE" }),
       transformResponse: (res: { data: { media: ListingMedia[] } }) => res.data,
-      invalidatesTags: (_r, _e, { id }) => [{ type: "ListingMedia", id }],
+      invalidatesTags: (_r, _e, { id }) => [{ type: "Listing", id }, "MyListings"],
     }),
     // Needs an active membership (402 MEMBERSHIP_REQUIRED) and wizardStep >= 5.
     submitListing: builder.mutation<Listing, string>({
@@ -288,7 +271,6 @@ export const {
   useUpdateListingStepMutation,
   useSignListingMediaMutation,
   useSaveListingMediaMutation,
-  useGetListingMediaQuery,
   useReorderListingMediaMutation,
   useDeleteListingMediaMutation,
   useSubmitListingMutation,

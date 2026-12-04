@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useMemo, useState, useSyncExternalStore } from "react"
+import { Fragment, useState } from "react"
 import { motion } from "framer-motion"
 import {
   ArrowLeft, Plus, Megaphone, Clock, Wallet, Pause, Play, ArrowUpRight, LayoutPanelTop,
@@ -13,7 +13,6 @@ import { getApiErrorMessage } from "@/lib/api-error"
 import { AnimatedCounter } from "@/components/motion/animated-counter"
 import { AdMetricsPanel, formatCtr } from "@/components/ads/ad-metrics-panel"
 import { PhotoLightbox } from "@/components/site/photo-lightbox"
-import { getRememberedCreative, type StoredCreative } from "@/lib/ad-creatives"
 import { usePendingOrder, adPendingKey } from "@/hooks/use-checkout"
 import {
   useGetMyAdsQuery,
@@ -21,7 +20,7 @@ import {
   useResumeAdMutation,
   useResubmitAdMutation,
   useGetAdMetricsQuery,
-  useGetHomeBannerQuery,
+  adCreative,
   type Ad,
   type AdProduct,
 } from "@/store/api/adsApi"
@@ -184,26 +183,6 @@ export function AdvertiserDashboard() {
 // Products whose ad carries an uploaded image.
 const AD_HAS_CREATIVE: Record<string, boolean> = { banner: true, project_promotion: true }
 
-const subscribeNoop = () => () => {}
-
-/**
- * The ad's image + link: what this device remembered at upload time, else
- * the live home banner when it's this ad. The API doesn't return creatives
- * to the owner (UNRESOLVED-ISSUES #25).
- */
-function useAdCreative(ad: Ad): StoredCreative | null {
-  const { data: served } = useGetHomeBannerQuery(undefined, { skip: ad.product !== "banner" })
-  const rememberedRaw = useSyncExternalStore(
-    subscribeNoop,
-    () => JSON.stringify(getRememberedCreative(ad._id)),
-    () => "null",
-  )
-  const remembered = useMemo(() => JSON.parse(rememberedRaw) as StoredCreative | null, [rememberedRaw])
-  if (remembered) return remembered
-  if (served?.id === ad._id && served.imageUrl) return { imageUrl: served.imageUrl, targetUrl: served.targetUrl }
-  return null
-}
-
 function AdRow({ ad, expanded, onToggle }: { ad: Ad; expanded: boolean; onToggle: () => void }) {
   const Icon = productIcons[ad.product] ?? Megaphone
   const style = AD_STATUS_STYLE[ad.status] ?? AD_STATUS_STYLE.draft
@@ -215,7 +194,7 @@ function AdRow({ ad, expanded, onToggle }: { ad: Ad; expanded: boolean; onToggle
   const [error, setError] = useState<string | null>(null)
   const [viewing, setViewing] = useState(false)
   const router = useRouter()
-  const creative = useAdCreative(ad)
+  const creative = adCreative(ad)
   // An ad stays "draft" until its payment captures, so a paid-but-confirming
   // ad would otherwise look unpaid here. Remembered by the checkout on this device.
   const pendingOrder = usePendingOrder(ad.status === "draft" ? adPendingKey(ad._id) : undefined)
@@ -250,7 +229,7 @@ function AdRow({ ad, expanded, onToggle }: { ad: Ad; expanded: boolean; onToggle
             ) : (
               <div
                 className="grid h-12 w-20 shrink-0 place-items-center bg-gradient-to-br from-brand-primary to-brand-primary-dark"
-                title={AD_HAS_CREATIVE[ad.product] ? "Image not available on this device — the API doesn't return ad images yet" : undefined}
+                title={AD_HAS_CREATIVE[ad.product] ? "No image yet — add one from Promote" : undefined}
               >
                 <Icon className="h-4 w-4 text-brand-secondary" />
               </div>

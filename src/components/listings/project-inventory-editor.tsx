@@ -1,7 +1,7 @@
 "use client"
 
 import { useId, useState } from "react"
-import { Layers3, Plus } from "lucide-react"
+import { Check, Layers3, Pencil, Plus, X } from "lucide-react"
 import { formatPaise } from "@/lib/api-mappers"
 import { getApiErrorCode, getApiErrorMessage } from "@/lib/api-error"
 import { useGetPublicConfigQuery } from "@/store/api/searchApi"
@@ -9,6 +9,7 @@ import {
   useCreateTowerMutation,
   useCreateUnitMutation,
   useUpdateProjectMutation,
+  useUpdateTowerMutation,
   useUpdateUnitMutation,
   type Project,
   type Tower,
@@ -34,6 +35,7 @@ import {
 
 const inputClass = "w-full border border-brand-border bg-card px-3 py-2 text-sm outline-none focus:border-brand-primary"
 const labelClass = "text-[11px] font-semibold uppercase tracking-wide text-brand-muted-foreground"
+const TOWER_NAME_MAX = 40
 
 /**
  * Venus inventory manager — Projects → Towers → Units. Manual entry only
@@ -176,9 +178,9 @@ function TowerBlock({ tower, projectId }: { tower: Tower; projectId: string }) {
 
   return (
     <div className="border border-brand-border">
-      <div className="flex items-center justify-between bg-brand-tertiary/50 px-4 py-2.5">
-        <span className="font-bold text-brand-secondary">{tower.name}</span>
-        <span className="text-xs text-brand-muted-foreground">
+      <div className="flex items-center justify-between gap-3 bg-brand-tertiary/50 px-4 py-2.5">
+        <TowerName tower={tower} projectId={projectId} />
+        <span className="shrink-0 text-xs text-brand-muted-foreground">
           {tower.floors ? `${tower.floors} floors · ` : ""}
           {units.length} unit{units.length === 1 ? "" : "s"}
         </span>
@@ -227,18 +229,113 @@ function TowerBlock({ tower, projectId }: { tower: Tower; projectId: string }) {
   )
 }
 
+/** Tower name with an inline Rename (PATCH /towers/{id}, name only). */
+function TowerName({ tower, projectId }: { tower: Tower; projectId: string }) {
+  const [editing, setEditing] = useState(false)
+  const [name, setName] = useState(tower.name)
+  const [error, setError] = useState<string | null>(null)
+  const [updateTower, { isLoading }] = useUpdateTowerMutation()
+
+  const start = () => {
+    setName(tower.name)
+    setError(null)
+    setEditing(true)
+  }
+  const cancel = () => {
+    if (isLoading) return
+    setEditing(false)
+    setError(null)
+  }
+  const save = async () => {
+    if (isLoading) return
+    const next = name.trim()
+    if (next === tower.name) return setEditing(false)
+    if (!isValidPlaceName(next, TOWER_NAME_MAX)) return setError(`Tower name: 2–${TOWER_NAME_MAX} characters.`)
+    setError(null)
+    try {
+      // Name only — sending the whole tower would include its units.
+      await updateTower({ id: tower._id, projectId, body: { name: next } }).unwrap()
+      setEditing(false)
+    } catch (err) {
+      setError(getApiErrorCode(err) === "CONFLICT" ? "A tower with that name already exists." : getApiErrorMessage(err) ?? "Couldn't rename the tower.")
+    }
+  }
+
+  if (!editing) {
+    return (
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="truncate font-bold text-brand-secondary">{tower.name}</span>
+        <button
+          type="button"
+          onClick={start}
+          aria-label={`Rename ${tower.name}`}
+          title="Rename"
+          className="grid h-6 w-6 shrink-0 place-items-center text-brand-muted-foreground hover:text-brand-secondary"
+        >
+          <Pencil className="h-3.5 w-3.5" />
+        </button>
+      </span>
+    )
+  }
+
+  return (
+    <span className="flex min-w-0 flex-col gap-1">
+      <span className="flex items-center gap-1.5">
+        <label htmlFor={`tower-name-${tower._id}`} className="sr-only">Tower name</label>
+        <input
+          id={`tower-name-${tower._id}`}
+          value={name}
+          autoFocus
+          maxLength={TOWER_NAME_MAX}
+          disabled={isLoading}
+          onChange={(e) => {
+            setName(e.target.value)
+            setError(null)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void save()
+            if (e.key === "Escape") cancel()
+          }}
+          className={`${inputClass} max-w-[12rem] py-1`}
+        />
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={isLoading}
+          aria-label="Save tower name"
+          title="Save"
+          className="grid h-7 w-7 place-items-center border border-brand-border text-brand-secondary hover:bg-brand-surface disabled:opacity-50"
+        >
+          <Check className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={cancel}
+          disabled={isLoading}
+          aria-label="Cancel rename"
+          title="Cancel"
+          className="grid h-7 w-7 place-items-center border border-brand-border text-brand-muted-foreground hover:bg-brand-surface disabled:opacity-50"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </span>
+      {error && <span role="alert" className="text-xs font-semibold text-red-500">{error}</span>}
+    </span>
+  )
+}
+
 function AddTowerForm({ projectId }: { projectId: string }) {
   const ids = useId()
   const [name, setName] = useState("")
   const [floors, setFloors] = useState("")
   const [createTower, { isLoading }] = useCreateTowerMutation()
   const [error, setError] = useState<string | null>(null)
-  const nameValid = isValidPlaceName(name, 40)
+  const nameValid = isValidPlaceName(name, TOWER_NAME_MAX)
   const floorsValid = isValidFloors(floors)
 
   const add = async () => {
     if (isLoading) return
-    if (!nameValid) return setError("Tower name: 2–40 characters.")
+    if (!nameValid) return setError(`Tower name: 2–${TOWER_NAME_MAX} characters.`)
     if (!floorsValid) return setError(`Floors: a number from 1 to ${TOWER_FLOORS_MAX}.`)
     setError(null)
     try {
@@ -263,7 +360,7 @@ function AddTowerForm({ projectId }: { projectId: string }) {
             setName(e.target.value)
             setError(null)
           }}
-          maxLength={40}
+          maxLength={TOWER_NAME_MAX}
           placeholder="Tower A"
           className={`${inputClass} sm:max-w-[12rem]`}
         />

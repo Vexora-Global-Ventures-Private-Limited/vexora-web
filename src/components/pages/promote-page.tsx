@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from "react"
 import { isUnsignedUploadConfigured } from "@/lib/cloudinary"
-import { rememberAdCreative } from "@/lib/ad-creatives"
 import { ImageUploadButton } from "@/components/site/image-upload-button"
 import { motion, AnimatePresence } from "framer-motion"
 import {
@@ -193,8 +192,6 @@ function PromoteFunnel({ resume }: { resume: Ad | null }) {
         id: ad._id,
         creatives: [{ mediaType: "image", cloudinaryPublicId: imageUrl.trim(), ...(targetUrl.trim() ? { targetUrl: targetUrl.trim() } : {}) }],
       }).unwrap()
-      // The API never returns creatives to the owner — keep it for the dashboard.
-      rememberAdCreative(ad._id, { imageUrl: imageUrl.trim(), targetUrl: targetUrl.trim() || null })
       setStep(4)
     } catch (err) {
       setError(getApiErrorMessage(err) ?? "Couldn't save the creative.")

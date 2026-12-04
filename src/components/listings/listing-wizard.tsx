@@ -3,10 +3,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { motion } from "framer-motion"
-import { Check, ChevronLeft, ChevronRight, Crown, ImagePlus, Loader2, Pencil, Plus, ShieldAlert, X } from "lucide-react"
+import { Check, ChevronLeft, ChevronRight, Crown, Loader2, Pencil, Plus, ShieldAlert, X } from "lucide-react"
 import { ROUTES } from "@/lib/routes"
 import { cn } from "@/lib/utils"
-import { HOMEPAGE_IMAGES } from "@/lib/homepage-images"
 import { isUnsignedUploadConfigured } from "@/lib/cloudinary"
 import { ImageUploadButton } from "@/components/site/image-upload-button"
 import { ListingPhotos } from "@/components/listings/listing-photos"
@@ -64,19 +63,6 @@ import {
 type Step = 1 | 2 | 3 | 4 | 5
 
 const STEP_LABELS: Record<Step, string> = { 1: "Basics", 2: "Location", 3: "Details", 4: "Photos", 5: "Review" }
-
-// Sample photos for testing. Real photos are uploaded to Cloudinary
-// (ImageUploadButton) or pasted as https links; all are saved as plain URLs.
-const SAMPLE_PHOTOS = [
-  HOMEPAGE_IMAGES.apartmentHighrise,
-  HOMEPAGE_IMAGES.apartmentInterior,
-  HOMEPAGE_IMAGES.penthouse,
-  HOMEPAGE_IMAGES.villa,
-  HOMEPAGE_IMAGES.luxuryResidence,
-  HOMEPAGE_IMAGES.estate,
-  HOMEPAGE_IMAGES.commercialTower,
-  HOMEPAGE_IMAGES.landPlot,
-]
 
 const inputClass =
   "mt-1.5 w-full border border-brand-border bg-card px-3 py-2.5 text-sm outline-none focus:border-brand-primary disabled:opacity-60 aria-[invalid=true]:border-red-400"
@@ -446,8 +432,6 @@ export function ListingWizard({ draft }: { draft?: Listing | null }) {
     setPhotoError(null)
   }
 
-  const togglePhoto = (url: string) => (photos.includes(url) ? removePhoto(url) : addPhoto(url))
-
   const makeCover = (url: string) => setPhotos((p) => [url, ...p.filter((x) => x !== url)])
 
   const cancel = () => {
@@ -720,7 +704,7 @@ export function ListingWizard({ draft }: { draft?: Listing | null }) {
         {step === 4 && (
           <div>
             <p className="text-sm text-brand-muted-foreground">
-              {canUpload ? "Upload photos, paste an https link" : "Add photos by https link"} or pick sample images (up to {MAX_PHOTOS}). The first photo is the cover.
+              {canUpload ? "Upload photos or paste an https link" : "Add photos by https link"} (up to {MAX_PHOTOS}). The first photo is the cover.
             </p>
             {photosAlreadySaved && listing && (
               <div className="mt-4">
@@ -814,30 +798,6 @@ export function ListingWizard({ draft }: { draft?: Listing | null }) {
                 })}
               </div>
             )}
-
-            <p className={cn(labelClass, "mt-6")}>Sample photos</p>
-            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {SAMPLE_PHOTOS.map((url, i) => (
-                <button
-                  key={url}
-                  type="button"
-                  aria-pressed={photos.includes(url)}
-                  aria-label={`Sample photo ${i + 1}`}
-                  onClick={() => togglePhoto(url)}
-                  className={cn(
-                    "relative aspect-[4/3] overflow-hidden ring-2",
-                    photos.includes(url) ? "ring-brand-primary" : "ring-transparent opacity-80 hover:opacity-100",
-                  )}
-                >
-                  <img src={url} alt="" className="h-full w-full object-cover" />
-                  {!photos.includes(url) && (
-                    <span className="absolute inset-0 grid place-items-center bg-ink-black/20 text-white">
-                      <ImagePlus className="h-4 w-4" />
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
           </div>
         )}
 

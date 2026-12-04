@@ -3,12 +3,13 @@
 import { Loader2, Star, X } from "lucide-react"
 import { useState } from "react"
 import { getApiErrorMessage } from "@/lib/api-error"
-import { useDeleteListingMediaMutation, useGetListingMediaQuery, useReorderListingMediaMutation } from "@/store/api/listingsApi"
+import { sortMedia, useDeleteListingMediaMutation, useGetListingQuery, useReorderListingMediaMutation } from "@/store/api/listingsApi"
 import { cn } from "@/lib/utils"
 import { PhotoLightbox } from "@/components/site/photo-lightbox"
 
 /**
- * A listing's saved photos, cover first (owner only — see getListingMedia).
+ * A listing's saved photos, cover first — read from `media` on
+ * GET /listings/{id} (owner only).
  * Click a photo to open it full size in a carousel. `editable` adds
  * remove / make-cover, for drafts.
  */
@@ -24,7 +25,8 @@ export function ListingPhotos({
   title?: string
   className?: string
 }) {
-  const { data: media, isLoading, isError, refetch } = useGetListingMediaQuery(listingId, { refetchOnMountOrArgChange: true })
+  const { data: listing, isLoading, isError, refetch } = useGetListingQuery(listingId, { refetchOnMountOrArgChange: true })
+  const media = sortMedia(listing?.media ?? [])
   const [deleteMedia, deleteState] = useDeleteListingMediaMutation()
   const [reorder, reorderState] = useReorderListingMediaMutation()
   const [error, setError] = useState<string | null>(null)
@@ -46,7 +48,7 @@ export function ListingPhotos({
       </p>
     )
   }
-  if (!media || media.length === 0) {
+  if (media.length === 0) {
     return <p className={cn("text-xs text-brand-muted-foreground", className)}>No photos yet.</p>
   }
 

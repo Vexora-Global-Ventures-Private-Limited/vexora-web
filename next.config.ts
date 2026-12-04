@@ -35,6 +35,15 @@ const nextConfig: NextConfig = {
       },
     ]
   },
+  // Local-dev proxy. The API's CORS list only allows the deployed site, not
+  // localhost. With API_PROXY_TARGET set and NEXT_PUBLIC_API_BASE_URL left
+  // empty, the browser calls this app's own /api/v1/* and Next forwards it
+  // server-side — no CORS involved. Unset in production (Vercel), where the
+  // site calls the API directly.
+  async rewrites() {
+    const target = process.env.API_PROXY_TARGET?.replace(/\/+$/, "")
+    return target ? [{ source: "/api/v1/:path*", destination: `${target}/api/v1/:path*` }] : []
+  },
   reactStrictMode: false,
 };
 

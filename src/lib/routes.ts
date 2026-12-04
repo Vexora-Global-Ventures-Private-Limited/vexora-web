@@ -35,4 +35,10 @@ export const ROUTES = {
   promote: "/promote",
   advertiser: "/advertiser",
   reports: "/reports",
+  terms: "/terms",
+  privacy: "/privacy",
+  refundPolicy: "/refund-policy",
+  about: "/about",
+  contact: "/contact",
+  help: "/help",
 } as const
