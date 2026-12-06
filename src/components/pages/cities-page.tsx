@@ -1,6 +1,7 @@
 "use client"
 
 import Image from "next/image"
+import Link from "next/link"
 import { ArrowLeft, ArrowUpRight, MapPin } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { popularCities } from "@/lib/vxp-data"
@@ -63,8 +64,8 @@ export function CitiesPage() {
           {popularCities.map((c) => {
             return (
               <motion.div key={c.slug} variants={staggerItem}>
-                <button
-                  onClick={() => router.push(ROUTES.cityDetail(c.slug))}
+                <Link
+                  href={ROUTES.cityDetail(c.slug)}
                   className="group relative block aspect-[4/5] w-full overflow-hidden bg-card text-left ring-1 ring-brand-border-light transition-shadow hover:shadow-2xl hover:shadow-brand-primary/15"
                 >
                   <Image
@@ -90,7 +91,7 @@ export function CitiesPage() {
                       </span>
                     </div>
                   </div>
-                </button>
+                </Link>
               </motion.div>
             )
           })}

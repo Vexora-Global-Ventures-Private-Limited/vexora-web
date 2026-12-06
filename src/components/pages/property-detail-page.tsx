@@ -160,6 +160,26 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
 
   useEffect(() => () => window.clearTimeout(flashTimer.current), [])
 
+  // Phone / tablet: the contact card sits far down the page (below the
+  // details), so a sticky bottom bar points to it until the card itself is
+  // on screen (BUG-004). Callback ref → state so the observer attaches once
+  // the card has rendered.
+  const [contactCard, setContactCard] = useState<HTMLDivElement | null>(null)
+  const [contactInView, setContactInView] = useState(false)
+  useEffect(() => {
+    if (!contactCard || typeof IntersectionObserver === "undefined") return
+    const io = new IntersectionObserver(([entry]) => setContactInView(entry.isIntersecting), { threshold: 0.15 })
+    io.observe(contactCard)
+    return () => io.disconnect()
+  }, [contactCard])
+  function goToContactCard() {
+    if (!contactCard) return
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    contactCard.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" })
+    // Move keyboard / screen-reader focus to the first contact action.
+    contactCard.querySelector<HTMLElement>("button:not([disabled]), a[href]")?.focus({ preventScroll: true })
+  }
+
   // One timer at a time, so an older flash can't cut a newer one short.
   const flash = (text: string) => {
     window.clearTimeout(flashTimer.current)
@@ -295,7 +315,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
   const snapshot = toShortlistSnapshot(property)
 
   return (
-    <div className="min-h-screen bg-card">
+    <div className={"min-h-screen bg-card" + (isOwner ? "" : " pb-20 lg:pb-0")}>
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-brand-border-light bg-card/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
@@ -562,7 +582,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
           {/* Right — contact card (sticky). Buyer-only: contacting your own
               listing makes no sense. */}
           {!isOwner && (
-            <div className="lg:sticky lg:top-24 lg:self-start">
+            <div ref={setContactCard} id="contact-owner" className="scroll-mt-24 lg:sticky lg:top-24 lg:self-start">
               <Reveal direction="left">
                 <div className="card-sheen relative overflow-hidden bg-card p-6">
                   <div className={!user ? "pointer-events-none select-none blur-sm" : ""}>
@@ -903,6 +923,28 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
 
         <SimilarProperties property={property} />
       </div>
+
+      {/* Sticky contact bar — below lg only, hidden while the card is visible. */}
+      {!isOwner && !contactInView && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-brand-border-light bg-card/95 px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] backdrop-blur lg:hidden">
+          <div className="mx-auto flex max-w-7xl items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-serif text-lg font-bold text-brand-secondary">{property.price}</div>
+              <div className="truncate text-[11px] text-brand-secondary/55">Call, WhatsApp or request a callback</div>
+            </div>
+            <button
+              type="button"
+              onClick={goToContactCard}
+              aria-controls="contact-owner"
+              className="btn-gold relative flex shrink-0 items-center gap-2 overflow-hidden px-5 py-3 text-sm font-bold"
+            >
+              <span className="relative z-10 flex items-center gap-2">
+                <Phone className="h-4 w-4" /> Contact owner
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

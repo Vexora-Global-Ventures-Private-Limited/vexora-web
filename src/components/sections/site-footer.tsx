@@ -26,7 +26,7 @@ const companyLinks: FooterLink[] = [
   { label: "About VXP", href: ROUTES.about },
   { label: "Careers", href: null },
   { label: "Press", href: null },
-  { label: "Contact", href: "mailto:care@vxp.in" },
+  { label: "Contact", href: ROUTES.contact },
   { label: "Partner with us", href: ROUTES.signup },
   { label: "Help", href: ROUTES.help },
 ]

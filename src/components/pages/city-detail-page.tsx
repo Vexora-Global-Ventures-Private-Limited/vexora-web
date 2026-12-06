@@ -1,6 +1,7 @@
 "use client"
 
 import Image from "next/image"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
   ArrowLeft, ArrowUpRight, ChevronRight, MapPin, Building2,
@@ -410,15 +411,15 @@ export function CityDetailPage({ slug }: { slug: string }) {
           <h3 className="font-serif text-xl font-bold text-brand-secondary">Explore other cities</h3>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             {otherCities.map((c) => (
-              <button
+              <Link
                 key={c.slug}
-                onClick={() => router.push(ROUTES.cityDetail(c.slug))}
-                className="group relative aspect-[4/3] overflow-hidden ring-1 ring-brand-border-light"
+                href={ROUTES.cityDetail(c.slug)}
+                className="group relative block aspect-[4/3] overflow-hidden ring-1 ring-brand-border-light"
               >
                 <Image src={c.image} alt={c.name} fill sizes="20vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
                 <div className="absolute inset-0 bg-gradient-to-t from-ink-black/70 to-transparent" />
                 <span className="absolute bottom-2 left-2 font-serif text-sm font-bold text-white">{c.name}</span>
-              </button>
+              </Link>
             ))}
           </div>
         </div>

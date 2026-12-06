@@ -84,7 +84,7 @@ export function formatLocation(doc: Pick<SearchDocument, "locality" | "sub_local
  * (backend added `photos` 2026-10-31), stock placeholder only when a
  * listing genuinely has none uploaded yet.
  */
-export function searchDocToProperty(doc: SearchDocument): Property & { slug: string; sellerId: string; badges: string[] } {
+export function searchDocToProperty(doc: SearchDocument): Property & { slug: string; sellerId: string; badges: string[]; listedAt: number } {
   const images = doc.photos && doc.photos.length > 0 ? doc.photos : placeholderImages(doc.property_type, doc.id)
   const priceCr = doc.price ? doc.price / 100 / 1e7 : 0
   const isCommercial = ["commercial", "office", "warehouse"].includes(doc.property_type)
@@ -93,6 +93,8 @@ export function searchDocToProperty(doc: SearchDocument): Property & { slug: str
     slug: doc.slug,
     sellerId: doc.seller_id,
     badges: doc.badges ?? [],
+    /** For the client-side "Newest first" re-sort (published, else created). */
+    listedAt: doc.published_at ?? doc.created_at ?? 0,
     title: doc.title,
     location: formatLocation(doc),
     city: doc.city,

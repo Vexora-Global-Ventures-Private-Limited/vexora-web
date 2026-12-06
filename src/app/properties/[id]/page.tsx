@@ -23,13 +23,18 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
     doc.description?.trim().slice(0, 160) ||
     [`For ${doc.purpose}`, place, price].filter(Boolean).join(" · ") + " — verified listing on VXP."
   const url = `${SITE_URL}${ROUTES.propertyDetail(doc.slug || slug)}`
-  const images = (doc.photos ?? []).filter((p) => /^https:\/\//i.test(p)).slice(0, 1)
+  const photos = (doc.photos ?? []).filter((p) => /^https:\/\//i.test(p)).slice(0, 1)
+  // This page's openGraph replaces the root one, file-based image included,
+  // so fall back to the site-wide share image explicitly (5 Dec test, W5).
+  const images = photos.length ? photos : [{ url: "/opengraph-image", width: 1200, height: 630, alt: "VXP — India's Elite Real Estate Marketplace" }]
   return {
     title,
     description,
     alternates: { canonical: url },
-    openGraph: { title, description, url, type: "website", siteName: "VXP", ...(images.length ? { images } : {}) },
-    twitter: { card: images.length ? "summary_large_image" : "summary", title, description, ...(images.length ? { images } : {}) },
+    openGraph: { title, description, url, type: "website", siteName: "VXP", images },
+    // No photos → the site-wide opengraph-image / twitter-image is used, so
+    // the large card is always right.
+    twitter: { card: "summary_large_image", title, description, images },
   }
 }
 

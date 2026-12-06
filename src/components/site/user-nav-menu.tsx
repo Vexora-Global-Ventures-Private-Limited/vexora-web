@@ -27,7 +27,7 @@ export function UserNavMenu({ user, className }: { user: User; className?: strin
       <DropdownMenuTrigger
         aria-label={`Account menu for ${user.name}`}
         className={cn(
-          "flex items-center gap-2 border border-transparent px-2 py-1.5 text-sm font-semibold outline-none transition-colors hover:border-brand-border-light",
+          "flex items-center gap-2 border border-transparent px-2 py-1.5 text-sm font-semibold outline-none transition-colors hover:border-brand-border-light focus-visible:border-brand-primary focus-visible:ring-2 focus-visible:ring-brand-primary/50",
           className,
         )}
       >

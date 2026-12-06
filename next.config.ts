@@ -42,7 +42,13 @@ const nextConfig: NextConfig = {
   // site calls the API directly.
   async rewrites() {
     const target = process.env.API_PROXY_TARGET?.replace(/\/+$/, "")
-    return target ? [{ source: "/api/v1/:path*", destination: `${target}/api/v1/:path*` }] : []
+    // /receipts/* too: receipt pdfUrls are relative to the API host.
+    return target
+      ? [
+          { source: "/api/v1/:path*", destination: `${target}/api/v1/:path*` },
+          { source: "/receipts/:path*", destination: `${target}/receipts/:path*` },
+        ]
+      : []
   },
   reactStrictMode: false,
 };

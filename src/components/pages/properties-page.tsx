@@ -67,6 +67,7 @@ function orderPage(list: ApiProperty[], sort: SearchSort): ApiProperty[] {
   const cmp = (a: ApiProperty, b: ApiProperty) => {
     if (sort === "price_asc") return a.priceCr - b.priceCr
     if (sort === "price_desc") return b.priceCr - a.priceCr
+    if (sort === "newest") return b.listedAt - a.listedAt
     return 0
   }
   return [...list].sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority] || cmp(a, b))
@@ -296,7 +297,8 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
           <div className="border-b border-brand-border-light bg-card">
             <div className="mx-auto max-w-7xl px-6 py-5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <div className="relative flex-1">
+                {/* min width so the chip row wraps instead of squeezing the box (BUG-005) */}
+                <div className="relative flex-1 sm:min-w-[16rem]">
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-secondary/40" />
                   <input
                     value={query}

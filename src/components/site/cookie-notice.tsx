@@ -37,9 +37,15 @@ function dismiss() {
  * opt out of. If optional tracking is ever added, this must become a real
  * accept / reject choice before that tracking runs.
  */
-export function CookieNotice() {
+/** True once the notice is dismissed (and during SSR). Floating buttons use
+ *  it to stay out of the notice's way while it shows (BUG-005). */
+export function useCookieNoticeDismissed(): boolean {
   // Server snapshot "true" = hidden during SSR, so there's no hydration flash.
-  const dismissed = useSyncExternalStore(subscribe, read, () => true)
+  return useSyncExternalStore(subscribe, read, () => true)
+}
+
+export function CookieNotice() {
+  const dismissed = useCookieNoticeDismissed()
   if (dismissed) return null
   return (
     <div
