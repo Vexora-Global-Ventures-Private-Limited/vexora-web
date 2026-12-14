@@ -44,7 +44,7 @@ export function HeaderSearch({ className }: HeaderSearchProps) {
   return (
     <div
       className={cn(
-        "flex h-11 items-stretch border border-brand-border-light bg-card/95 shadow-[var(--shadow-royal-sm)] transition-shadow duration-300 focus-within:shadow-[var(--shadow-royal-md)]",
+        "flex h-11 w-full max-w-xl items-stretch border border-brand-border-light bg-card/95 shadow-[var(--shadow-royal-sm)] transition-shadow duration-300 focus-within:shadow-[var(--shadow-royal-md)]",
         className,
       )}
     >
