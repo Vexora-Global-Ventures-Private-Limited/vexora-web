@@ -19,6 +19,7 @@ export const ROUTES = {
   editListing: (id: string) => `/listings/${id}/edit`,
   projects: "/projects",
   projectDetail: (id: string) => `/projects/${id}`,
+  builderDetail: (slug: string) => `/builders/${encodeURIComponent(slug)}`,
   newProject: "/projects/new",
   editProject: (id: string) => `/projects/${id}/edit`,
   cities: "/cities",
@@ -34,4 +35,10 @@ export const ROUTES = {
   promote: "/promote",
   advertiser: "/advertiser",
   reports: "/reports",
+  terms: "/terms",
+  privacy: "/privacy",
+  refundPolicy: "/refund-policy",
+  about: "/about",
+  contact: "/contact",
+  help: "/help",
 } as const

@@ -23,11 +23,12 @@ const residenceLinks: FooterLink[] = [
 ]
 
 const companyLinks: FooterLink[] = [
-  { label: "About VXP", href: null },
+  { label: "About VXP", href: ROUTES.about },
   { label: "Careers", href: null },
   { label: "Press", href: null },
-  { label: "Contact", href: "mailto:care@vxp.in" },
+  { label: "Contact", href: ROUTES.contact },
   { label: "Partner with us", href: ROUTES.signup },
+  { label: "Help", href: ROUTES.help },
 ]
 
 const socials = ["Instagram", "LinkedIn", "X", "YouTube"]
@@ -127,7 +128,9 @@ export function SiteFooter() {
               for elite buyers, brokers, developers and investors. No
               commissions. No settlement.
             </p>
-            <address className="mt-8 space-y-2.5 text-sm not-italic text-white/55">
+            {/* SAMPLE CONTACT DETAILS — placeholders until the real office address and phone are supplied (UNRESOLVED #50). */}
+            <p className="mt-8 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/35">Sample contact details</p>
+            <address className="mt-2 space-y-2.5 text-sm not-italic text-white/55">
               <p className="flex items-start gap-3">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-brand-primary" />
                 Pinnacle Corporate Park, BKC, Mumbai 400051
@@ -191,9 +194,9 @@ export function SiteFooter() {
             ))}
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            {/* Legal pages don't exist yet (see review notes) — plain text until they do. */}
-            <span className="text-white/25" title="Coming soon">Privacy</span>
-            <span className="text-white/25" title="Coming soon">Terms</span>
+            <Link href={ROUTES.privacy} className="hover:text-white/70">Privacy</Link>
+            <Link href={ROUTES.terms} className="hover:text-white/70">Terms</Link>
+            <Link href={ROUTES.refundPolicy} className="hover:text-white/70">Refunds</Link>
           </div>
         </div>
       </div>

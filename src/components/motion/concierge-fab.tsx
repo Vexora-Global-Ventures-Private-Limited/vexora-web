@@ -6,11 +6,16 @@ import { useRouter } from "next/navigation"
 import { ROUTES } from "@/lib/routes"
 import { useNav } from "@/lib/nav-store"
 import { EASE_OUT, MOTION } from "@/lib/motion-tokens"
+import { useCookieNoticeDismissed } from "@/components/site/cookie-notice"
 
 export function ConciergeFab() {
   const router = useRouter()
   const reduce = useReducedMotion()
   const user = useNav((s) => s.user)
+  // Sits in the same bottom-right corner as the cookie notice's "Got it" —
+  // stay hidden until the notice is dismissed.
+  const cookieNoticeDismissed = useCookieNoticeDismissed()
+  if (!cookieNoticeDismissed) return null
 
   return (
     <motion.button

@@ -187,6 +187,8 @@ export const baseApi = createApi({
     "Notifications",
     "NotificationPrefs",
     "Referrals",
+    "Kyc",
+    "Badges",
   ],
   endpoints: () => ({}),
 })

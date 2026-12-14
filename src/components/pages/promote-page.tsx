@@ -1,6 +1,8 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import { isUnsignedUploadConfigured } from "@/lib/cloudinary"
+import { ImageUploadButton } from "@/components/site/image-upload-button"
 import { motion, AnimatePresence } from "framer-motion"
 import {
   ArrowLeft, ArrowRight, Check, LayoutPanelTop, Building2, Play, Crown,
@@ -20,6 +22,7 @@ import {
   useSetAdPackageMutation,
   usePayForAdMutation,
   useGetAdPackagesQuery,
+  latestActivePackages,
   useGetAdQuery,
   type Ad,
   type AdProduct,
@@ -149,12 +152,16 @@ function PromoteFunnel({ resume }: { resume: Ad | null }) {
   const { data: liveListings } = useGetMyListingsQuery({ status: "live", limit: 50 }, { skip: product !== "sponsored" })
   const { data: builderProfile } = useGetMyBuilderProfileQuery(undefined, { skip: product !== "project_promotion" })
   const { data: locations } = useGetActiveLocationsQuery(undefined, { skip: product !== "banner" })
-  const { data: packages, isLoading: packagesLoading } = useGetAdPackagesQuery(product ?? "banner", { skip: !product || step < 4 })
+  const { data: rawPackages, isLoading: packagesLoading } = useGetAdPackagesQuery(product ?? "banner", { skip: !product || step < 4 })
+  // Newest active version of each package only — see latestActivePackages.
+  const packages = useMemo(() => latestActivePackages(rawPackages), [rawPackages])
   const cities = useMemo(
     () => Array.from(new Set((locations ?? []).filter((l) => l.type === "city" || l.type === "district").map((l) => l.name))).sort(),
     [locations],
   )
-  const selectedPackage = packages?.find((p) => p._id === packageId)
+  // Look up the selection in the raw list: a resumed draft may point at an
+  // older version that's no longer the one on offer.
+  const selectedPackage = rawPackages?.find((p) => p._id === packageId)
 
   const createDraft = async () => {
     if (!product) return
@@ -179,7 +186,8 @@ function PromoteFunnel({ resume }: { resume: Ad | null }) {
     if (!ad) return
     setError(null)
     try {
-      // Cloudinary is in demo mode, so the image URL stands in for the public id.
+      // The backend stores whatever goes in cloudinaryPublicId and serves it
+      // as the image, so the full https URL (uploaded or pasted) goes here.
       await setCreative({
         id: ad._id,
         creatives: [{ mediaType: "image", cloudinaryPublicId: imageUrl.trim(), ...(targetUrl.trim() ? { targetUrl: targetUrl.trim() } : {}) }],
@@ -214,7 +222,10 @@ function PromoteFunnel({ resume }: { resume: Ad | null }) {
       (product === "sponsored" && !!listingId) ||
       (product === "project_promotion" && isObjectId(projectId)))
   const imageOk = isHttpsUrl(imageUrl)
-  const targetOk = !targetUrl.trim() || isHttpsUrl(targetUrl)
+  // A banner must link somewhere — otherwise visitors have nothing to click
+  // and the ad can never earn clicks. Optional for project promotion.
+  const linkRequired = product === "banner"
+  const targetOk = targetUrl.trim() ? isHttpsUrl(targetUrl) : !linkRequired
   const visibleSteps = steps.map((s) => (s.id === 3 && info && !info.needsCreative ? { ...s, label: "Creative (n/a)" } : s))
 
   return (
@@ -426,12 +437,27 @@ function PromoteFunnel({ resume }: { resume: Ad | null }) {
           {step === 3 && info?.needsCreative && (
             <motion.div key="step3" initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.4 }}>
               <h2 className="font-serif text-3xl font-bold text-brand-secondary">Your ad creative</h2>
-              <p className="mt-2 text-sm text-brand-secondary/65">Paste a hosted image URL — direct uploads arrive once media hosting is connected.</p>
+              <p className="mt-2 text-sm text-brand-secondary/65">
+                {isUnsignedUploadConfigured() ? "Upload your banner image, or paste a hosted image link." : "Paste a hosted image URL — direct uploads arrive once media hosting is connected."}{" "}
+                Best results: a <b>wide image, about 1600 × 500 px</b> (3.2 : 1) — it fills the homepage banner edge to edge. Add a
+                click-through link, or the banner won&apos;t be clickable and won&apos;t get clicks.
+              </p>
 
               <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_1fr]">
                 <div className="space-y-4 border border-brand-border-light bg-card p-6">
                   <div>
-                    <label htmlFor="ad-image-url" className={labelClass}>Image URL</label>
+                    <label htmlFor="ad-image-url" className={labelClass}>Image</label>
+                    {isUnsignedUploadConfigured() && (
+                      <ImageUploadButton
+                        folder="ads"
+                        label="Upload image"
+                        onUploaded={([url]) => {
+                          setImageUrl(url)
+                          setImageBroken(false)
+                        }}
+                        className="mb-2 mt-1.5"
+                      />
+                    )}
                     <input
                       id="ad-image-url"
                       value={imageUrl}
@@ -449,7 +475,9 @@ function PromoteFunnel({ resume }: { resume: Ad | null }) {
                     )}
                   </div>
                   <div>
-                    <label htmlFor="ad-target-url" className={labelClass}>Click-through URL (optional)</label>
+                    <label htmlFor="ad-target-url" className={labelClass}>
+                      Click-through URL {linkRequired ? "*" : "(optional)"}
+                    </label>
                     <input
                       id="ad-target-url"
                       value={targetUrl}
@@ -459,7 +487,15 @@ function PromoteFunnel({ resume }: { resume: Ad | null }) {
                       aria-invalid={!targetOk}
                       className={inputClass}
                     />
-                    {!targetOk && <p className="mt-1 text-[11px] text-red-500">Must be a full https:// link.</p>}
+                    {targetUrl.trim() && !isHttpsUrl(targetUrl) ? (
+                      <p className="mt-1 text-[11px] text-red-500">Must be a full https:// link.</p>
+                    ) : (
+                      linkRequired && (
+                        <p className="mt-1 text-[11px] text-brand-secondary/55">
+                          Where people go when they click your banner — your website, project page or listing.
+                        </p>
+                      )
+                    )}
                   </div>
                 </div>
                 <div className="grid min-h-48 place-items-center border-2 border-dashed border-brand-border-light bg-card p-2">
@@ -497,11 +533,11 @@ function PromoteFunnel({ resume }: { resume: Ad | null }) {
               <p className="mt-2 text-sm text-brand-secondary/65">The price is locked in the moment you pick it.</p>
 
               {packagesLoading && <p className="mt-8 text-sm text-brand-secondary/55">Loading packages…</p>}
-              {packages && packages.filter((p) => p.isActive).length === 0 && (
+              {rawPackages && packages.length === 0 && (
                 <p className="mt-8 text-sm text-brand-secondary/55">No packages are available for this ad type right now.</p>
               )}
               <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-3">
-                {packages?.filter((p) => p.isActive).map((pkg) => {
+                {packages.map((pkg) => {
                   const selected = packageId === pkg._id
                   return (
                     <motion.button
@@ -582,7 +618,7 @@ function PromoteFunnel({ resume }: { resume: Ad | null }) {
                     <button onClick={() => setStep(4)} className="w-full text-center text-xs font-semibold text-brand-secondary/60 hover:text-brand-secondary">
                       ← Change package
                     </button>
-                    <p className="text-center text-[11px] text-brand-secondary/50">Test mode — no real money is charged.</p>
+                    <p className="text-center text-[11px] text-brand-secondary/50">Secure payment by Razorpay.</p>
                   </>
                 )}
                 {(checkout.phase === "paid" || checkout.phase === "timeout") && (

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import Image from "next/image"
+import { ListingImage } from "@/components/property/listing-image"
 import { ArrowUpRight, ArrowRight, Lock, Phone, Mail, Building2, Heart } from "lucide-react"
 import { searchDocToProperty, toShortlistSnapshot, type ApiProperty } from "@/lib/api-mappers"
 import { useSearchQuery } from "@/store/api/searchApi"
@@ -128,7 +128,7 @@ export function FeaturedProperties() {
             aria-label={`${lead.title} — ${lead.price}`}
           >
             <div className="media-reveal relative aspect-[16/10] lg:aspect-auto lg:min-h-[36rem]">
-              <Image
+              <ListingImage
                 src={lead.image}
                 alt={lead.title}
                 fill
@@ -218,7 +218,7 @@ export function FeaturedProperties() {
                 aria-label={`${p.title} — ${p.price}`}
               >
                 <div className="media-reveal relative aspect-[4/5]">
-                  <Image
+                  <ListingImage
                     src={p.image}
                     alt={p.title}
                     fill
@@ -315,7 +315,7 @@ function LoginGateDialog({
           <div className="relative hidden md:block">
             {property && (
               <>
-                <Image src={property.image} alt={property.title} fill sizes="50vw" className="object-cover" />
+                <ListingImage src={property.image} alt={property.title} fill sizes="50vw" className="object-cover" />
                 <div className="absolute inset-0 bg-gradient-to-t from-ink-cinema/92 via-ink-cinema/30 to-transparent" />
                 <div className="absolute inset-0 flex flex-col justify-end p-6">
                   <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-brand-primary">

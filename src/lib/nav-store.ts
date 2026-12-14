@@ -6,7 +6,7 @@ import { createJSONStorage, persist } from "zustand/middleware"
 export type Tier = "F" | "M" | "J" | "V"
 
 export type User = {
-  /** Backend user id — absent only on the client-only demo accounts below. */
+  /** Backend user id. Optional only because the type predates real accounts. */
   id?: string
   name: string
   email: string
@@ -50,9 +50,9 @@ export function canSell(user: User | null): boolean {
 }
 
 /**
- * Mock session store. There's no real backend/auth here — this is a
- * client-persisted demo session only, so a page refresh doesn't lose the
- * logged-in user. `skipHydration` avoids a hydration mismatch, since SSR
+ * Client-persisted cache of the signed-in user (filled from GET /auth/me by
+ * useLoadSession), so a page refresh doesn't flash a logged-out state.
+ * `skipHydration` avoids a hydration mismatch, since SSR
  * always renders `user: null`; `SessionHydrator` triggers the real
  * rehydration once mounted client-side.
  *
@@ -93,21 +93,3 @@ export const useNav = create<NavState>()(
     },
   ),
 )
-
-const mkUser = (over: Partial<User> & { tier: Tier }): User => ({
-  name: "Aarav Mehta",
-  email: "aarav.mehta@gmail.com",
-  phone: "+91 98765 43210",
-  initials: "AM",
-  avatarColor: "#bd9935",
-  tierName: tierName(over.tier),
-  ...over,
-})
-
-/** Mock users per tier — used by the auth flows. F never has seller tools; M/J/V always do (see canSell()). */
-export const mockUsers: Record<Tier, User> = {
-  F: mkUser({ tier: "F", name: "Priya Desai", initials: "PD", email: "priya.desai@gmail.com", avatarColor: "#6b5d48" }),
-  M: mkUser({ tier: "M", name: "Aarav Mehta", initials: "AM" }),
-  J: mkUser({ tier: "J", name: "Anjali Iyer", initials: "AI" }),
-  V: mkUser({ tier: "V", name: "Vikram Shah", initials: "VS" }),
-}

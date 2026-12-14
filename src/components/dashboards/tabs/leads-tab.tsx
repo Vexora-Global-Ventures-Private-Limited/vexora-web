@@ -31,6 +31,7 @@ import {
   type LeadDelivery,
   type MercuryStatus,
 } from "@/store/api/leadsApi"
+import { useGetMyListingsQuery } from "@/store/api/listingsApi"
 import {
   CHANNELS,
   CHANNEL_LABEL,
@@ -82,6 +83,11 @@ export function LeadsTab({ tier }: { tier: Tier }) {
   const [delivery, setDelivery] = useState<LeadDelivery | "all">("all")
   const [channel, setChannel] = useState<LeadChannel | "all">("all")
   const [column, setColumn] = useState<string>("all")
+  const [listingId, setListingId] = useState<string>("all")
+  // The seller's own listings, for the "by listing" filter (first 100 —
+  // the largest plan, Venus, allows 100 listings).
+  const { data: myListings } = useGetMyListingsQuery({ limit: 100 }, { skip: !user?.id })
+  const listingOptions = (myListings?.listings ?? []).filter((l) => !l.deletedAt)
 
   if (!user?.id) {
     return (
@@ -97,17 +103,19 @@ export function LeadsTab({ tier }: { tier: Tier }) {
   const filters: CrmLeadsParams = {
     delivery: delivery === "all" ? undefined : delivery,
     channel: channel === "all" ? undefined : channel,
+    listingId: listingId === "all" ? undefined : listingId,
     ...(column === "all" ? {} : isKanbanTier ? { stageId: column } : { status: column as MercuryStatus }),
   }
   const columns: Column[] = isKanbanTier
     ? stages.map((s) => ({ id: s._id, label: s.name }))
     : MERCURY_STATUSES.map((s) => ({ id: s, label: MERCURY_STATUS_LABEL[s] }))
-  const hasActiveFilters = delivery !== "all" || channel !== "all" || column !== "all"
+  const hasActiveFilters = delivery !== "all" || channel !== "all" || column !== "all" || listingId !== "all"
 
   const resetFilters = () => {
     setDelivery("all")
     setChannel("all")
     setColumn("all")
+    setListingId("all")
   }
 
   return (
@@ -170,6 +178,22 @@ export function LeadsTab({ tier }: { tier: Tier }) {
             ))}
           </SelectContent>
         </Select>
+
+        {listingOptions.length > 1 && (
+          <Select value={listingId} onValueChange={setListingId}>
+            <SelectTrigger className="h-9 w-[200px] bg-card text-xs" size="sm" aria-label="Filter by listing">
+              <SelectValue placeholder="Listing" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All listings</SelectItem>
+              {listingOptions.map((l) => (
+                <SelectItem key={l._id} value={l._id}>
+                  <span className="block max-w-[260px] truncate">{l.title || `Listing ${l._id.slice(-6)}`}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
 
         {hasActiveFilters && (
           <button

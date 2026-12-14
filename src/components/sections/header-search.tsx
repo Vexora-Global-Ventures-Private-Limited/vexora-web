@@ -44,7 +44,7 @@ export function HeaderSearch({ className }: HeaderSearchProps) {
   return (
     <div
       className={cn(
-        "flex h-11 items-stretch border border-brand-border-light bg-card/95 shadow-[var(--shadow-royal-sm)] transition-shadow duration-300 focus-within:shadow-[var(--shadow-royal-md)]",
+        "flex h-11 w-full max-w-xl items-stretch border border-brand-border-light bg-card/95 shadow-[var(--shadow-royal-sm)] transition-shadow duration-300 focus-within:shadow-[var(--shadow-royal-md)]",
         className,
       )}
     >
@@ -73,7 +73,7 @@ export function HeaderSearch({ className }: HeaderSearchProps) {
         <SelectTrigger
           aria-label="City"
           size="sm"
-          className="h-full w-24 shrink-0 gap-1 rounded-none border-0 bg-transparent px-2.5 text-[11px] font-medium text-brand-secondary shadow-none focus-visible:ring-0 data-[size=sm]:h-full sm:w-28 [&_svg]:size-3 [&_svg]:opacity-40"
+          className="h-full w-auto shrink-0 gap-1 whitespace-nowrap rounded-none border-0 bg-transparent px-2.5 text-[11px] font-medium text-brand-secondary shadow-none focus-visible:ring-0 data-[size=sm]:h-full [&_svg]:size-3 [&_svg]:opacity-40"
         >
           <MapPin className="shrink-0 text-brand-secondary/40" aria-hidden />
           <SelectValue placeholder="All cities" />

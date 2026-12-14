@@ -9,6 +9,19 @@ export type MembershipPlan = {
   listingQuota: number
   features: { crmBoard?: boolean; badges?: boolean; coBroker?: boolean; [key: string]: boolean | undefined }
   isActive: boolean
+  version?: number
+  updatedAt?: string
+}
+
+/**
+ * The plan buyers should see for a tier: the newest active one. Normally
+ * there's exactly one, but plan edits can version and the admin can end up
+ * with two active plans for a tier — never charge the older price.
+ */
+export function activePlanForTier(plans: MembershipPlan[] | undefined, tier: MembershipPlan["tier"]): MembershipPlan | undefined {
+  return (plans ?? [])
+    .filter((p) => p.isActive && p.tier === tier)
+    .sort((a, b) => (b.version ?? 0) - (a.version ?? 0) || (Date.parse(b.updatedAt ?? "") || 0) - (Date.parse(a.updatedAt ?? "") || 0))[0]
 }
 
 export type OrderPurpose =
@@ -54,6 +67,10 @@ export type Order = {
   currency: string
   status: OrderStatus
   createdAt: string
+  razorpayOrderId?: string
+  /** Replaying POST /billing/orders with this key returns this same order (with razorpayKeyId) — how an unfinished payment is resumed. */
+  idempotencyKey?: string
+  referralCode?: string
 }
 
 export type Receipt = {
@@ -122,6 +139,7 @@ export const {
   useCreateOrderMutation,
   useBuySlotsMutation,
   useVerifyOrderMutation,
+  useGetOrderQuery,
   useLazyGetOrderQuery,
   useGetReceiptsQuery,
 } = billingApi

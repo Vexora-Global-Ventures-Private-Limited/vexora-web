@@ -1,8 +1,10 @@
 "use client"
 
+import { useCityNames } from "@/components/property/search-suggest"
 import { useEffect, useMemo, useState } from "react"
 import { motion } from "framer-motion"
-import Image from "next/image"
+import Link from "next/link"
+import { ListingImage } from "@/components/property/listing-image"
 import {
   MapPin, Bed, Maximize2, BadgeCheck, Crown, Star, ArrowUpRight,
   Search, SlidersHorizontal, ChevronDown, ChevronLeft, ChevronRight, ArrowLeft, X, Heart, Globe2,
@@ -14,7 +16,6 @@ import { useNav } from "@/lib/nav-store"
 import { useShortlistStore } from "@/lib/shortlist-store"
 import { crToPaise, formatCr, propertyTypeLabel, searchDocToProperty, toShortlistSnapshot, type ApiProperty } from "@/lib/api-mappers"
 import {
-  useGetActiveLocationsQuery,
   useGetPublicConfigQuery,
   useSearchQuery,
   type SearchSort,
@@ -66,6 +67,7 @@ function orderPage(list: ApiProperty[], sort: SearchSort): ApiProperty[] {
   const cmp = (a: ApiProperty, b: ApiProperty) => {
     if (sort === "price_asc") return a.priceCr - b.priceCr
     if (sort === "price_desc") return b.priceCr - a.priceCr
+    if (sort === "newest") return b.listedAt - a.listedAt
     return 0
   }
   return [...list].sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority] || cmp(a, b))
@@ -145,7 +147,6 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
   const toggleShortlist = useShortlistStore((s) => s.toggleShortlist)
 
   const { data: config } = useGetPublicConfigQuery()
-  const { data: locations } = useGetActiveLocationsQuery()
 
   const urlFilters = readFilters(searchParams, defaultType)
 
@@ -153,10 +154,8 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
   // validates `city`, and matches it case-sensitively — "mumbai" finds
   // nothing). Listings store the district-level name ("Mumbai"), so
   // district + city entries are both offered.
-  const cityOptions = useMemo(() => {
-    const names = (locations ?? []).filter((l) => l.type === "district" || l.type === "city").map((l) => l.name)
-    return Array.from(new Set(names)).sort()
-  }, [locations])
+  // Shared with the hero/header search so both offer the same cities.
+  const cityOptions = useCityNames()
   const typeOptions = meta.types ?? config?.allowedPropertyTypes ?? []
   const bhkOptions = config?.allowedBhkValues ?? []
 
@@ -243,7 +242,6 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
     })
   }
 
-  const openListing = (p: ApiProperty) => router.push(ROUTES.propertyDetail(p.slug))
 
   return (
     <div className="min-h-screen bg-brand-surface">
@@ -299,7 +297,8 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
           <div className="border-b border-brand-border-light bg-card">
             <div className="mx-auto max-w-7xl px-6 py-5">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <div className="relative flex-1">
+                {/* min width so the chip row wraps instead of squeezing the box (BUG-005) */}
+                <div className="relative flex-1 sm:min-w-[16rem]">
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-secondary/40" />
                   <input
                     value={query}
@@ -461,17 +460,6 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
                         visible: { opacity: 1, y: 0, transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1] as const } },
                       }}
                       whileHover={{ y: -6 }}
-                      onClick={() => openListing(p)}
-                      onKeyDown={(e) => {
-                        if (e.target !== e.currentTarget) return
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault()
-                          openListing(p)
-                        }
-                      }}
-                      role="link"
-                      tabIndex={0}
-                      aria-label={`${p.title}, ${p.price}, ${p.location}`}
                       data-cursor="view"
                       className={
                         "group relative cursor-pointer overflow-hidden bg-card transition-shadow hover:shadow-2xl hover:shadow-brand-primary/15 " +
@@ -479,7 +467,7 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
                       }
                     >
                       <div className="relative aspect-[4/3] overflow-hidden">
-                        <Image src={p.image} alt={p.title} fill sizes="(min-width: 1024px) 33vw, 50vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
+                        <ListingImage src={p.image} alt={p.title} fill sizes="(min-width: 1024px) 33vw, 50vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
                         <div className="absolute inset-0 bg-gradient-to-t from-ink-black/50 to-transparent" />
                         <div className="absolute inset-x-3 top-3 flex gap-1.5">
                           {p.priority === "Sponsored" && (
@@ -508,7 +496,7 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
                           aria-pressed={saved}
                           aria-label={saved ? "Remove from shortlist" : "Add to shortlist"}
                           className={
-                            "absolute bottom-3 right-3 grid h-9 w-9 place-items-center rounded-full backdrop-blur-sm hover:bg-card " +
+                            "absolute bottom-3 right-3 z-10 grid h-9 w-9 place-items-center rounded-full backdrop-blur-sm hover:bg-card " +
                             (saved ? "bg-card text-brand-primary-dark" : "bg-card/85 text-brand-secondary/70")
                           }
                         >
@@ -517,7 +505,17 @@ export function PropertiesPage({ segment = "Residence" }: PropertiesPageProps) {
                       </div>
                       <div className="p-5">
                         <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-primary-dark">{p.type}</span>
-                        <h3 className="mt-1.5 line-clamp-2 font-serif text-lg font-bold text-brand-secondary">{p.title}</h3>
+                        <h3 className="mt-1.5 line-clamp-2 font-serif text-lg font-bold text-brand-secondary">
+                          {/* Stretched real link: the whole card opens the listing, and
+                              middle-click / open-in-new-tab / crawlers all work. */}
+                          <Link
+                            href={ROUTES.propertyDetail(p.slug)}
+                            aria-label={`${p.title}, ${p.price}, ${p.location}`}
+                            className="after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-brand-primary"
+                          >
+                            {p.title}
+                          </Link>
+                        </h3>
                         <div className="mt-2 flex items-center gap-1 text-sm text-brand-secondary/60">
                           <MapPin className="h-3.5 w-3.5 text-brand-primary-dark" /> <span className="truncate">{p.location}</span>
                         </div>

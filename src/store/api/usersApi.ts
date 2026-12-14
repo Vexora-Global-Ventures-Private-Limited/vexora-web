@@ -119,11 +119,6 @@ export const usersApi = baseApi.injectEndpoints({
       transformResponse: (res: { data: { listingIds: string[] } }) => res.data.listingIds,
       providesTags: ["Shortlist"],
     }),
-    isShortlisted: builder.query<boolean, string>({
-      query: (listingId) => ({ url: `/api/v1/users/me/shortlists/${listingId}`, method: "GET" }),
-      transformResponse: (res: { data: { isShortlisted: boolean } }) => res.data.isShortlisted,
-      providesTags: (_r, _e, id) => [{ type: "Shortlist", id }],
-    }),
     // PUT/DELETE are both idempotent ("already_saved" / "not_saved" are successes).
     addShortlist: builder.mutation<{ action: string }, string>({
       query: (listingId) => ({ url: `/api/v1/users/me/shortlists/${listingId}`, method: "PUT" }),
@@ -147,7 +142,6 @@ export const {
   useUpdateProfileMutation,
   useGetQuotaQuery,
   useGetShortlistIdsQuery,
-  useIsShortlistedQuery,
   useAddShortlistMutation,
   useRemoveShortlistMutation,
   useDeleteAccountMutation,

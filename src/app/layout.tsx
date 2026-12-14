@@ -10,6 +10,7 @@ import { Preloader } from "@/components/motion/preloader"
 import { SmoothScroll } from "@/components/motion/smooth-scroll"
 import { SiteChrome } from "@/components/site/site-chrome"
 import { TopProgressBar } from "@/components/site/top-progress-bar"
+import { SITE_URL } from "@/lib/server-api"
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -44,6 +45,8 @@ const spaceGrotesk = Space_Grotesk({
 })
 
 export const metadata: Metadata = {
+  // Base for every relative URL in metadata (social images, canonical links).
+  metadataBase: new URL(SITE_URL),
   title: "VXP — India's Elite Real Estate Marketplace & Lead Platform",
   description:
     "VXP is India's premium real estate marketplace for elite buyers, brokers, developers and investors. Verified luxury listings, sponsored placements, CRM-powered lead management, and three membership tiers — Mercury, Jupiter & Venus.",

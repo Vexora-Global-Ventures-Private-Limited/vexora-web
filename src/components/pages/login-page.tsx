@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import Image from "next/image"
+import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
   ArrowLeft, Lock, Phone, Mail, ArrowRight, ShieldCheck, Sparkles, CheckCircle2,
 } from "lucide-react"
 import { ROUTES } from "@/lib/routes"
 import { useAuth, GoogleSignInButton } from "@/hooks/use-auth"
-import { describeAuthError, getApiErrorCode, safeReturnTo } from "@/lib/api-error"
+import { describeAuthError, getApiErrorCode, getRetryAfterSeconds, safeReturnTo } from "@/lib/api-error"
 import { isValidEmail, isValidIndianMobile } from "@/lib/profile-options"
 import { useNav } from "@/lib/nav-store"
 import { useLazyGetProfileQuery, missingProfileFields } from "@/store/api/usersApi"
@@ -133,6 +134,9 @@ export function LoginPage() {
       startOtp(await resendOtp(otpDestination, channel, "login"), channel)
     } catch (error) {
       setFormError(describeAuthError(error, "Couldn't resend the OTP. Please try again.").message)
+      // Keep Resend disabled for as long as the server will refuse it.
+      const wait = getRetryAfterSeconds(error)
+      if (wait) setResendCooldown(wait)
     }
   }
 
@@ -315,21 +319,17 @@ export function LoginPage() {
 
                   <div className="mt-8 space-y-3">
                     <GoogleSignInButton
-                      mode="login"
+                      // Find-or-create: an unknown Google account gets a new
+                      // VXP account here too, and finishSignIn sends it to
+                      // "Complete your profile".
                       onSuccess={() => {
                         void finishSignIn()
                       }}
                       onError={(error) => {
-                        // PARTNER-AUTH-INTEGRATION.md §2 — mode:"login" 404s as
-                        // NOT_REGISTERED when the Google email has no VXP
-                        // account yet. The "New to VXP? Create an account"
-                        // link is right below this button.
                         const message =
-                          getApiErrorCode(error) === "NOT_REGISTERED"
-                            ? "No account found for that Google account — please sign up below."
-                            : error instanceof Error && !getApiErrorCode(error)
-                              ? error.message
-                              : describeAuthError(error, "Google sign-in failed. Please try again.").message
+                          error instanceof Error && !getApiErrorCode(error)
+                            ? error.message
+                            : describeAuthError(error, "Google sign-in failed. Please try again.").message
                         setFormError(message)
                         setMethod("select")
                       }}
@@ -392,7 +392,9 @@ export function LoginPage() {
                   </button>
 
                   <p className="mt-6 text-center text-[11px] leading-relaxed text-brand-secondary/50">
-                    By continuing you agree to VXP&apos;s Terms &amp; Privacy Policy.
+                    By continuing you agree to VXP&apos;s{" "}
+                    <Link href={ROUTES.terms} target="_blank" className="underline hover:text-brand-secondary">Terms</Link> &amp;{" "}
+                    <Link href={ROUTES.privacy} target="_blank" className="underline hover:text-brand-secondary">Privacy Policy</Link>.
                     <br />
                     No commissions. No settlement. Visibility &amp; leads only.
                   </p>

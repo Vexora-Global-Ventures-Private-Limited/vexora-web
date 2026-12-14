@@ -2,20 +2,22 @@
 
 import { useState, useEffect, useRef } from "react"
 import { motion, AnimatePresence } from "framer-motion"
+import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import {
   ArrowLeft, ArrowRight, Lock, Mail, Check, Sparkles, User,
 } from "lucide-react"
 import { ROUTES } from "@/lib/routes"
 import { useAuth, GoogleSignInButton } from "@/hooks/use-auth"
-import { useGetProfileQuery } from "@/store/api/usersApi"
+import { useGetProfileQuery, useLazyGetProfileQuery, missingProfileFields } from "@/store/api/usersApi"
 import { useNav } from "@/lib/nav-store"
 import { ProfileDetailsForm } from "@/components/settings/profile-details-form"
-import { describeAuthError, getApiErrorCode, safeReturnTo } from "@/lib/api-error"
+import { describeAuthError, getApiErrorCode, getRetryAfterSeconds, safeReturnTo } from "@/lib/api-error"
 import { isValidEmail, isValidIndianMobile } from "@/lib/profile-options"
 import { OtpCodeInput, emptyOtp, formatCountdown } from "@/components/site/otp-code-input"
 import { GoogleIcon } from "@/components/icons/google-icon"
 import { useGuestGuard } from "@/lib/use-session-guard"
+import { Checkbox } from "@/components/ui/checkbox"
 import type { OtpChannel } from "@/store/api/authApi"
 
 
@@ -63,6 +65,9 @@ export function SignupPage() {
   const [formError, setFormError] = useState<string | null>(null)
   // Signup attempt for a number/email that already has an account — offer login instead of a dead end.
   const [alreadyRegistered, setAlreadyRegistered] = useState(false)
+  // Required before any sign-up method (mobile, email or Google). Kept as one
+  // flag so the accepted consent version can be sent later (task D42).
+  const [consentAccepted, setConsentAccepted] = useState(false)
   // The current code can't succeed any more (expired / used / too many tries).
   const [codeLocked, setCodeLocked] = useState(false)
   const [resendCooldown, setResendCooldown] = useState(0)
@@ -106,7 +111,7 @@ export function SignupPage() {
   }
 
   const handleSendMobileOtp = async () => {
-    if (!phoneValid || isSigningUp) return
+    if (!phoneValid || isSigningUp || !consentAccepted) return
     setFormError(null)
     setAlreadyRegistered(false)
     try {
@@ -157,6 +162,9 @@ export function SignupPage() {
       startOtp(await signup(otpDestination, channel), channel)
     } catch (error) {
       setFormError(describeAuthError(error, "Couldn't resend the OTP. Please try again.").message)
+      // Keep Resend disabled for as long as the server will refuse it.
+      const wait = getRetryAfterSeconds(error)
+      if (wait) setResendCooldown(wait)
     }
   }
 
@@ -178,6 +186,20 @@ export function SignupPage() {
         </button>
       </div>
     )
+
+  // Google is find-or-create: a brand-new account always fills in its
+  // profile; an existing one only does if its profile is still incomplete —
+  // otherwise it's simply signed in.
+  const [fetchProfile] = useLazyGetProfileQuery()
+  const finishGoogle = async (isNewUser: boolean) => {
+    if (isNewUser) return setStep("profile")
+    const user = useNav.getState().user
+    const profile = await fetchProfile(undefined, false).unwrap().catch(() => null)
+    if (!profile || !user || missingProfileFields(profile, { phone: user.phone, email: user.email }).length > 0) {
+      return setStep("profile")
+    }
+    setSubmitted(true)
+  }
 
   // Auto-continue to the destination shortly after a successful signup --
   // back to whatever gated page sent the visitor here, or the dashboard by default.
@@ -285,7 +307,7 @@ export function SignupPage() {
                     type="submit"
                     whileHover={{ scale: 1.02 }}
                     whileTap={{ scale: 0.98 }}
-                    disabled={!phoneValid || isSigningUp}
+                    disabled={!phoneValid || isSigningUp || !consentAccepted}
                     className="btn-gold mt-6 flex w-full items-center justify-center gap-2 overflow-hidden py-3.5 text-sm font-bold disabled:opacity-50"
                   >
                     <span className="relative z-10 flex items-center gap-2">
@@ -307,27 +329,22 @@ export function SignupPage() {
                       setAlreadyRegistered(false)
                       setStep("email")
                     }}
-                    className="flex items-center justify-center gap-2 border border-brand-border-light bg-card py-3 text-xs font-bold text-brand-secondary hover:bg-brand-surface"
+                    disabled={!consentAccepted}
+                    className="flex items-center justify-center gap-2 border border-brand-border-light bg-card py-3 text-xs font-bold text-brand-secondary hover:bg-brand-surface disabled:opacity-50"
                   >
                     <Mail className="h-3.5 w-3.5 text-brand-primary-dark" /> Email
                   </button>
                   <GoogleSignInButton
-                    mode="signup"
                     // Google verifies the email itself — no OTP step
-                    // (PARTNER-AUTH-INTEGRATION.md §2) — so a successful
-                    // signup goes straight to the profile step, same place
-                    // OTP verification lands.
-                    onSuccess={() => setStep("profile")}
+                    // (PARTNER-AUTH-INTEGRATION.md §2).
+                    onSuccess={(result) => {
+                      void finishGoogle(result.data.isNewUser)
+                    }}
                     onError={(error) => {
-                      // mode:"signup" 409s as ALREADY_REGISTERED when the
-                      // Google email is already a VXP account. The "Already
-                      // have an account? Sign in" link is right below.
                       const message =
-                        getApiErrorCode(error) === "ALREADY_REGISTERED"
-                          ? "That Google account already has a VXP account — please sign in below."
-                          : error instanceof Error && !getApiErrorCode(error)
-                            ? error.message
-                            : describeAuthError(error, "Google sign-up failed. Please try again.").message
+                        error instanceof Error && !getApiErrorCode(error)
+                          ? error.message
+                          : describeAuthError(error, "Google sign-up failed. Please try again.").message
                       setFormError(message)
                       setStepState("method")
                     }}
@@ -340,7 +357,7 @@ export function SignupPage() {
                           setStep("google-loading")
                           trigger()
                         }}
-                        disabled={disabled}
+                        disabled={disabled || !consentAccepted}
                         title={disabled ? "Google sign-in is not configured yet" : undefined}
                         className="flex items-center justify-center gap-2 border border-brand-border-light bg-card py-3 text-xs font-bold text-brand-secondary hover:bg-brand-surface disabled:opacity-50"
                       >
@@ -350,9 +367,24 @@ export function SignupPage() {
                   </GoogleSignInButton>
                 </div>
 
-                <p className="mt-6 text-center text-[11px] leading-relaxed text-brand-secondary/50">
-                  By continuing you agree to VXP&apos;s Terms &amp; Privacy Policy.
-                  <br />
+                <div className="mt-6 flex items-start gap-2.5 text-left">
+                  <Checkbox
+                    id="signup-consent"
+                    checked={consentAccepted}
+                    onCheckedChange={(v) => setConsentAccepted(v === true)}
+                    className="mt-0.5"
+                  />
+                  <label htmlFor="signup-consent" className="text-[11px] leading-relaxed text-brand-secondary/70">
+                    I agree to VXP&apos;s{" "}
+                    <Link href={ROUTES.terms} target="_blank" className="font-semibold text-brand-primary-dark underline">Terms</Link>{" "}
+                    and{" "}
+                    <Link href={ROUTES.privacy} target="_blank" className="font-semibold text-brand-primary-dark underline">Privacy Policy</Link>.
+                  </label>
+                </div>
+                {!consentAccepted && (
+                  <p className="mt-1.5 text-[11px] text-brand-secondary/50">Tick the box above to sign up with mobile, email or Google.</p>
+                )}
+                <p className="mt-4 text-center text-[11px] leading-relaxed text-brand-secondary/50">
                   No commissions. No settlement. Visibility &amp; leads only.
                 </p>
 

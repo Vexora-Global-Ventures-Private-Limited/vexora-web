@@ -174,22 +174,12 @@ function HorizontalCityCard({
   city: { slug: string; name: string; image: string; blurb: string }
   index: number
 }) {
-  const router = useRouter()
-  const goToCity = () => router.push(ROUTES.cityDetail(city.slug))
-
+  // A real link (crawlable, Cmd-click opens a new tab) — 5 Dec test, W12.
   return (
-    <div
-      onClick={goToCity}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault()
-          goToCity()
-        }
-      }}
+    <Link
+      href={ROUTES.cityDetail(city.slug)}
       aria-label={`Explore ${city.name}`}
-      className="group relative h-[58vh] w-[42vw] shrink-0 cursor-pointer overflow-hidden ring-1 ring-white/10"
+      className="group relative block h-[58vh] w-[42vw] shrink-0 cursor-pointer overflow-hidden ring-1 ring-white/10"
     >
       <Image
         src={city.image}
@@ -221,7 +211,7 @@ function HorizontalCityCard({
           <div>
             <CityStatsLine city={city.name} countClass="text-xs text-white/60" priceClass="font-serif text-lg font-bold text-brand-primary" />
           </div>
-          {/* Visual affordance only — the whole card is the button (no nested interactive element). */}
+          {/* Visual affordance only — the whole card is the link (no nested interactive element). */}
           <span
             aria-hidden
             className="inline-flex items-center gap-2 border border-white/25 bg-black/25 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-sm transition-colors duration-300 group-hover:border-brand-primary group-hover:bg-brand-primary group-hover:text-ink-black"
@@ -230,7 +220,7 @@ function HorizontalCityCard({
           </span>
         </div>
       </div>
-    </div>
+    </Link>
   )
 }
 

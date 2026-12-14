@@ -2,7 +2,11 @@ import { baseApi } from "./baseApi"
 
 export type ListingStatus = "draft" | "pending_review" | "live" | "rejected" | "expired" | "removed" | string
 
-/** Owner-side listing document (camelCase, unlike SearchDocument). Has no media — media comes back only from the media endpoints. */
+/**
+ * Owner-side listing document (camelCase, unlike SearchDocument).
+ * GET /listings/{id} and /listings/mine embed the photos as `media`
+ * (backend, 2026-10-31) — read them from there.
+ */
 export type Listing = {
   _id: string
   sellerId: string
@@ -37,6 +41,8 @@ export type Listing = {
   deletedAt: string | null
   createdAt: string
   updatedAt: string
+  /** Cover first. Empty/absent if nothing's been uploaded yet. */
+  media?: ListingMedia[]
 }
 
 export type ListingMedia = {
@@ -45,6 +51,13 @@ export type ListingMedia = {
   type: string
   url: string
   position: number
+  createdAt?: string
+}
+
+// POST /media appends and restarts positions at 0, so ties are common —
+// break them by upload time.
+export function sortMedia(media: ListingMedia[]): ListingMedia[] {
+  return [...media].sort((a, b) => a.position - b.position || (a.createdAt ?? "").localeCompare(b.createdAt ?? ""))
 }
 
 export type Step1Body = { propertyType?: string; bhk?: number; pricePaise?: number; purpose?: string; title?: string }
@@ -145,10 +158,12 @@ export const listingsApi = baseApi.injectEndpoints({
     reorderListingMedia: builder.mutation<{ media: ListingMedia[] }, { id: string; order: string[] }>({
       query: ({ id, order }) => ({ url: `/api/v1/listings/${id}/media/reorder`, method: "PATCH", body: { order } }),
       transformResponse: (res: { data: { media: ListingMedia[] } }) => res.data,
+      invalidatesTags: (_r, _e, { id }) => [{ type: "Listing", id }, "MyListings"],
     }),
     deleteListingMedia: builder.mutation<{ media: ListingMedia[] }, { id: string; mediaId: string }>({
       query: ({ id, mediaId }) => ({ url: `/api/v1/listings/${id}/media/${mediaId}`, method: "DELETE" }),
       transformResponse: (res: { data: { media: ListingMedia[] } }) => res.data,
+      invalidatesTags: (_r, _e, { id }) => [{ type: "Listing", id }, "MyListings"],
     }),
     // Needs an active membership (402 MEMBERSHIP_REQUIRED) and wizardStep >= 5.
     submitListing: builder.mutation<Listing, string>({

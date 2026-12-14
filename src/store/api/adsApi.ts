@@ -12,15 +12,60 @@ export type Ad = {
   listingId?: string
   projectId?: string
   targetCity?: string
-  status: "draft" | "pending_payment" | "pending_review" | "active" | "paused" | "rejected" | "expired" | string
+  // After the run window ends the backend sets "completed" (Q7, ads.repository.ts); "expired" is kept for older rows.
+  status: "draft" | "pending_payment" | "pending_review" | "active" | "paused" | "rejected" | "completed" | "expired" | string
   packageId?: string
   /** Price snapshotted from the package when it was picked. */
   amountPaise?: number
   startsAt?: string
   endsAt?: string
   rejectionReason?: string
+  /** Returned by GET /ads/mine and GET /ads/{id} (backend, 2026-10-31). */
+  creatives?: AdCreative[]
   createdAt: string
   [key: string]: unknown
+}
+
+/**
+ * What GET /ad-serving/home-banner actually returns (verified live
+ * 2026-10-31): `{ id, targetUrl, creative: { mediaType, cloudinaryPublicId } }`
+ * — `id` not `_id`, ONE `creative`, no `targetCity`. Normalised here so
+ * the slots never fall back to a sample image or link to ".../undefined/...".
+ */
+export type ServedAd = {
+  id: string
+  /** The advertiser's https landing page; null = the banner isn't clickable. */
+  targetUrl: string | null
+  /** The uploaded creative (https), or null if none. */
+  imageUrl: string | null
+  targetCity: string | null
+}
+
+const httpsOrNull = (v: unknown) => (typeof v === "string" && /^https:\/\//i.test(v.trim()) ? v.trim() : null)
+
+/**
+ * An ad's image + click-through link, from the creatives the API returns on
+ * the owner's own ads. The image is stored as a full https URL in
+ * `cloudinaryPublicId`. Null when the ad has no image creative yet.
+ */
+export function adCreative(ad: Ad): { imageUrl: string; targetUrl: string | null } | null {
+  const creative = (ad.creatives ?? []).find((c) => c.mediaType === "image") ?? ad.creatives?.[0]
+  const imageUrl = httpsOrNull(creative?.cloudinaryPublicId)
+  if (!imageUrl) return null
+  return { imageUrl, targetUrl: httpsOrNull(creative?.targetUrl) }
+}
+
+function toServedAd(raw: Record<string, unknown> | null | undefined): ServedAd | null {
+  if (!raw) return null
+  const id = typeof raw.id === "string" ? raw.id : typeof raw._id === "string" ? raw._id : null
+  if (!id) return null
+  const creative = (raw.creative ?? (Array.isArray(raw.creatives) ? raw.creatives[0] : null)) as Record<string, unknown> | null
+  return {
+    id,
+    targetUrl: httpsOrNull(raw.targetUrl) ?? httpsOrNull(creative?.targetUrl),
+    imageUrl: httpsOrNull(creative?.cloudinaryPublicId) ?? httpsOrNull(creative?.url),
+    targetCity: typeof raw.targetCity === "string" && raw.targetCity ? raw.targetCity : null,
+  }
 }
 
 export type AdPackage = {
@@ -30,6 +75,28 @@ export type AdPackage = {
   durationDays: number
   pricePaise: number
   isActive: boolean
+  version?: number
+  createdAt?: string
+}
+
+/**
+ * Editing a package in the admin creates a NEW version with a new _id but
+ * leaves the old one active (backend bug — vexora-admin UNRESOLVED #7), so
+ * the same package can appear twice with two prices. Show sellers only the
+ * newest active version of each package (same product + name).
+ */
+export function latestActivePackages(packages: AdPackage[] | undefined): AdPackage[] {
+  const newest = new Map<string, AdPackage>()
+  for (const pkg of packages ?? []) {
+    if (!pkg.isActive) continue
+    const key = `${pkg.product}:${pkg.name.trim().toLowerCase()}`
+    const current = newest.get(key)
+    const rank = (p: AdPackage) => [p.version ?? 0, Date.parse(p.createdAt ?? "") || 0] as const
+    if (!current || rank(pkg)[0] > rank(current)[0] || (rank(pkg)[0] === rank(current)[0] && rank(pkg)[1] > rank(current)[1])) {
+      newest.set(key, pkg)
+    }
+  }
+  return [...newest.values()].sort((a, b) => a.pricePaise - b.pricePaise)
 }
 
 export type AdMetrics = {
@@ -108,16 +175,26 @@ export const adsApi = baseApi.injectEndpoints({
       transformResponse: (res: { data: AdPackage[] }) => res.data,
     }),
     // Public. { ad: null } is normal (no active campaign).
-    getHomeBanner: builder.query<Ad | null, void>({
+    getHomeBanner: builder.query<ServedAd | null, void>({
       query: () => ({ url: "/api/v1/ad-serving/home-banner" }),
-      transformResponse: (res: { data: { ad: Ad | null } }) => res.data.ad,
+      transformResponse: (res: { data: { ad: Record<string, unknown> | null } }) => toServedAd(res.data.ad),
     }),
   }),
 })
 
-/** Click-through is a 302 to the ad's target — render it as a plain link. */
-export function adClickHref(adId: string) {
-  return `${process.env.NEXT_PUBLIC_API_BASE_URL ?? ""}/api/v1/ad-serving/${adId}/click`
+/**
+ * Count a click: POST /ad-serving/{id}/click (GET is a 404 — verified
+ * 2026-10-31). Sent as a beacon so it survives the new tab opening; the
+ * API's 302 is ignored — the caller opens the ad's own targetUrl.
+ */
+export function recordAdClick(adId: string) {
+  const url = `${process.env.NEXT_PUBLIC_API_BASE_URL ?? ""}/api/v1/ad-serving/${encodeURIComponent(adId)}/click`
+  try {
+    if (navigator.sendBeacon?.(url)) return
+  } catch {
+    // Fall through to fetch.
+  }
+  void fetch(url, { method: "POST", keepalive: true, mode: "no-cors" }).catch(() => {})
 }
 
 export const {

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import Image from "next/image"
+import { canOptimizeImage } from "@/lib/image-hosts"
 import {
   ArrowLeft, MapPin, Bed, Maximize2, BadgeCheck, Crown, Star, Phone,
   MessageCircle, Share2, Heart, Calendar, Building2, CheckCircle2, ChevronRight,
@@ -12,6 +13,7 @@ import { useRouter } from "next/navigation"
 import { formatDistanceToNow } from "date-fns"
 import { useNav } from "@/lib/nav-store"
 import { ROUTES } from "@/lib/routes"
+import { useGetUserBadgesQuery } from "@/store/api/kycApi"
 import { useContactStore, leadsForAccount, LEAD_MESSAGE_MAX, CHANNEL_LABEL } from "@/lib/contact-store"
 import { useShortlistStore } from "@/lib/shortlist-store"
 import { searchDocToProperty, toShortlistSnapshot, type ApiProperty } from "@/lib/api-mappers"
@@ -85,6 +87,11 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
   const isShortlisted = useShortlistStore((s) => s.isShortlisted(property.id))
   const toggleShortlist = useShortlistStore((s) => s.toggleShortlist)
   const isOwner = !!user?.id && user.id === property.sellerId
+  // The seller's current badge from the public badges API (authoritative,
+  // updates the moment KYC is approved or a badge revoked); the search
+  // index copy on the listing is the fallback while it loads.
+  const { data: sellerBadges } = useGetUserBadgesQuery(property.sellerId, { skip: !property.sellerId })
+  const badges = sellerBadges ? sellerBadges.map((b) => b.type) : property.badges
   const detailHref = ROUTES.propertyDetail(property.slug)
 
   // Free users only — members have unlimited contacts. Fetched fresh, never cached.
@@ -152,6 +159,26 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
   }, [galleryOpen, photoCount])
 
   useEffect(() => () => window.clearTimeout(flashTimer.current), [])
+
+  // Phone / tablet: the contact card sits far down the page (below the
+  // details), so a sticky bottom bar points to it until the card itself is
+  // on screen (BUG-004). Callback ref → state so the observer attaches once
+  // the card has rendered.
+  const [contactCard, setContactCard] = useState<HTMLDivElement | null>(null)
+  const [contactInView, setContactInView] = useState(false)
+  useEffect(() => {
+    if (!contactCard || typeof IntersectionObserver === "undefined") return
+    const io = new IntersectionObserver(([entry]) => setContactInView(entry.isIntersecting), { threshold: 0.15 })
+    io.observe(contactCard)
+    return () => io.disconnect()
+  }, [contactCard])
+  function goToContactCard() {
+    if (!contactCard) return
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    contactCard.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "center" })
+    // Move keyboard / screen-reader focus to the first contact action.
+    contactCard.querySelector<HTMLElement>("button:not([disabled]), a[href]")?.focus({ preventScroll: true })
+  }
 
   // One timer at a time, so an older flash can't cut a newer one short.
   const flash = (text: string) => {
@@ -288,7 +315,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
   const snapshot = toShortlistSnapshot(property)
 
   return (
-    <div className="min-h-screen bg-card">
+    <div className={"min-h-screen bg-card" + (isOwner ? "" : " pb-20 lg:pb-0")}>
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-brand-border-light bg-card/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
@@ -377,10 +404,10 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
                     <Star className="mr-1 h-3 w-3 fill-brand-primary" /> Featured
                   </Badge>
                 )}
-                {property.badges.length > 0 && (
+                {badges.length > 0 && (
                   <Badge className="bg-brand-surface text-brand-primary-dark hover:bg-brand-surface">
                     <BadgeCheck className="mr-1 h-3 w-3" />
-                    {property.badges.includes("verified_developer") ? "Verified Developer" : "Verified Seller"}
+                    {badges.includes("verified_developer") ? "Verified Developer" : "Verified Seller"}
                   </Badge>
                 )}
                 <Badge variant="outline" className="border-brand-border-light text-brand-secondary/70">For {property.purpose}</Badge>
@@ -429,7 +456,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
               className="cursor-pointer"
             >
               <TiltCard max={4} scale={1.01} className="group relative aspect-[16/10] overflow-hidden">
-                <Image src={property.galleryImages[0]} alt={property.title} fill sizes="(min-width: 1024px) 66vw, 100vw" className="object-cover" />
+                <Image src={property.galleryImages[0]} unoptimized={!canOptimizeImage(property.galleryImages[0])} alt={property.title} fill sizes="(min-width: 1024px) 66vw, 100vw" className="object-cover" />
                 <div className="absolute inset-0 bg-gradient-to-t from-ink-black/30 to-transparent" />
                 <div className="absolute inset-0 flex items-center justify-center bg-ink-black/0 opacity-0 transition-all duration-300 group-hover:bg-ink-black/20 group-hover:opacity-100">
                   <span className="flex items-center gap-1.5 bg-card px-4 py-2 text-xs font-bold text-brand-secondary">
@@ -448,7 +475,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
             {property.galleryImages.slice(1, 3).map((src, i) => (
               <Reveal key={src + i} direction="up" delay={0.15 + i * 0.05}>
                 <button onClick={() => openGallery(i + 1)} className="group relative block aspect-[16/10] w-full overflow-hidden">
-                  <Image src={src} alt={`${property.title} — photo ${i + 2}`} fill sizes="33vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
+                  <Image src={src} unoptimized={!canOptimizeImage(src)} alt={`${property.title} — photo ${i + 2}`} fill sizes="33vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
                   <div className="absolute inset-0 bg-gradient-to-t from-ink-black/40 to-transparent" />
                 </button>
               </Reveal>
@@ -555,7 +582,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
           {/* Right — contact card (sticky). Buyer-only: contacting your own
               listing makes no sense. */}
           {!isOwner && (
-            <div className="lg:sticky lg:top-24 lg:self-start">
+            <div ref={setContactCard} id="contact-owner" className="scroll-mt-24 lg:sticky lg:top-24 lg:self-start">
               <Reveal direction="left">
                 <div className="card-sheen relative overflow-hidden bg-card p-6">
                   <div className={!user ? "pointer-events-none select-none blur-sm" : ""}>
@@ -572,14 +599,14 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
                       <div>
                         <div className="flex items-center gap-1.5">
                           <div className="font-serif text-base font-bold text-brand-secondary">VXP Listing Owner</div>
-                          {property.badges.length > 0 && (
+                          {badges.length > 0 && (
                             <BadgeCheck className="h-4 w-4 shrink-0 text-brand-primary-dark drop-shadow-[0_0_4px_var(--brand-primary)]" />
                           )}
                         </div>
                         <div className="text-xs text-brand-secondary/55">
-                          {property.badges.includes("verified_developer")
+                          {badges.includes("verified_developer")
                             ? "Verified developer"
-                            : property.badges.includes("verified")
+                            : badges.includes("verified")
                               ? "KYC verified"
                               : "Not yet verified"}
                         </div>
@@ -838,7 +865,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
                     className="relative h-full w-full"
                   >
                     <Image
-                      src={property.galleryImages[galleryIndex]}
+                      src={property.galleryImages[galleryIndex]} unoptimized={!canOptimizeImage(property.galleryImages[galleryIndex])}
                       alt={`${property.title} — photo ${galleryIndex + 1}`}
                       fill
                       sizes="100vw"
@@ -896,6 +923,28 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
 
         <SimilarProperties property={property} />
       </div>
+
+      {/* Sticky contact bar — below lg only, hidden while the card is visible. */}
+      {!isOwner && !contactInView && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-brand-border-light bg-card/95 px-4 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.08)] backdrop-blur lg:hidden">
+          <div className="mx-auto flex max-w-7xl items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-serif text-lg font-bold text-brand-secondary">{property.price}</div>
+              <div className="truncate text-[11px] text-brand-secondary/55">Call, WhatsApp or request a callback</div>
+            </div>
+            <button
+              type="button"
+              onClick={goToContactCard}
+              aria-controls="contact-owner"
+              className="btn-gold relative flex shrink-0 items-center gap-2 overflow-hidden px-5 py-3 text-sm font-bold"
+            >
+              <span className="relative z-10 flex items-center gap-2">
+                <Phone className="h-4 w-4" /> Contact owner
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -1147,7 +1196,7 @@ function SimilarProperties({ property }: { property: ApiProperty }) {
             className="group cursor-pointer overflow-hidden bg-card ring-1 ring-brand-border-light hover:ring-brand-primary/40"
           >
             <div className="relative aspect-[4/3] overflow-hidden">
-              <Image src={p.image} alt={p.title} fill sizes="33vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
+              <Image src={p.image} unoptimized={!canOptimizeImage(p.image)} alt={p.title} fill sizes="33vw" className="object-cover transition-transform duration-500 group-hover:scale-105" />
               <div className="absolute inset-0 bg-gradient-to-t from-ink-black/40 to-transparent" />
               <div className="absolute bottom-3 left-3 font-serif text-lg font-bold text-white">{p.price}</div>
             </div>
