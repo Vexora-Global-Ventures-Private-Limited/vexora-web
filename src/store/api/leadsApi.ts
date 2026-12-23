@@ -35,7 +35,25 @@ export type Lead = {
   [key: string]: unknown
 }
 
-export type LeadActivity = { _id: string; leadId: string; type?: string; note?: string; payload?: { note?: string }; createdAt: string }
+export type CallBridge = {
+  virtualNumber?: string
+  expiresAt?: string
+  provider?: "exotel" | "mock"
+  mode?: "virtual_number" | "connect"
+  status?: string
+}
+
+export type LeadActivity = {
+  _id: string
+  leadId: string
+  type?: string
+  note?: string
+  /** Shape depends on `type` — see CRM-API-SPEC-FOR-AMAAN.md §2.1. */
+  payload?: { note?: string; [key: string]: unknown }
+  actorType?: "seller" | "team_member" | "system" | "buyer"
+  actorName?: string | null
+  createdAt: string
+}
 
 export type CrmStage = { _id: string; name: string; order?: number; board?: string; [key: string]: unknown }
 
@@ -54,21 +72,33 @@ export type CrmLeadsParams = {
   listingId?: string
   cursor?: string
   limit?: number
+  // Phase 2/3 (CRM spec C5) — only sent when that feature is live or in demo mode.
+  projectId?: string
+  q?: string
+  tagIds?: string
+  priority?: string
+  followUp?: "overdue" | "today" | "upcoming" | "none"
+  assigneeId?: string
+  hasOpenTasks?: boolean
+  sort?: "newest" | "oldest" | "follow_up" | "priority" | "last_activity"
 }
 
 export const leadsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     // Gates, in order: MOBILE_NOT_VERIFIED (403), PROFILE_INCOMPLETE (403),
     // CONTACT_BLOCKED_LISTING_EXPIRED (403), QUOTA_EXHAUSTED (402).
-    createLead: builder.mutation<CreateLeadResult, { listingId: string; channel: LeadChannel; message?: string; preferredTime?: string }>({
+    // Exactly one of listingId / projectId (projectId: Venus project enquiry, CRM spec C8).
+    createLead: builder.mutation<CreateLeadResult, ({ listingId: string; projectId?: never } | { projectId: string; unitId?: string; listingId?: never }) & { channel: LeadChannel; message?: string; preferredTime?: string; source?: string; adId?: string }>({
       query: (body) => ({ url: "/api/v1/leads", method: "POST", body }),
       transformResponse: (res: { data: CreateLeadResult }) => res.data,
-      invalidatesTags: ["Quota", "CrmLeads"],
+      invalidatesTags: ["Quota", "CrmLeads", "Enquiries"],
     }),
     // Masked call — only for a delivered lead (409 INVALID_STATE_TRANSITION otherwise).
-    callLead: builder.mutation<{ virtualNumber: string; expiresAt: string }, string>({
+    // §18: option B returns a virtual number to dial; option A ("connect")
+    // has Exotel ring the caller and connect them — no number to show.
+    callLead: builder.mutation<CallBridge, string>({
       query: (id) => ({ url: `/api/v1/leads/${id}/call`, method: "POST" }),
-      transformResponse: (res: { data: { virtualNumber: string; expiresAt: string } }) => res.data,
+      transformResponse: (res: { data: CallBridge }) => res.data,
     }),
     // Either side of the lead can read it.
     getLead: builder.query<{ lead: Lead; activities: LeadActivity[] }, string>({

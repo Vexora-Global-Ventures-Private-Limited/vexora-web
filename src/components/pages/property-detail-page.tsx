@@ -18,7 +18,8 @@ import { useContactStore, leadsForAccount, LEAD_MESSAGE_MAX, CHANNEL_LABEL } fro
 import { useShortlistStore } from "@/lib/shortlist-store"
 import { searchDocToProperty, toShortlistSnapshot, type ApiProperty } from "@/lib/api-mappers"
 import { getApiErrorCode, getApiErrorMessage } from "@/lib/api-error"
-import { useGetPropertyBySlugQuery, useSearchQuery } from "@/store/api/searchApi"
+import { useGetPropertyBySlugQuery, useSearchQuery, type Amenity } from "@/store/api/searchApi"
+import { AmenityList } from "@/components/property/amenities"
 import {
   useGetQuotaQuery,
   useLazyGetProfileQuery,
@@ -27,6 +28,7 @@ import {
   type ProfileRequirement,
 } from "@/store/api/usersApi"
 import { useCallLeadMutation, useCreateLeadMutation, type LeadChannel } from "@/store/api/leadsApi"
+import { leadSourceFields } from "@/lib/crm/ad-attribution"
 import { useReportAbuseMutation } from "@/store/api/referralsApi"
 import { VerifyContactField } from "@/components/settings/verify-contact-field"
 import { Badge } from "@/components/ui/badge"
@@ -75,10 +77,18 @@ export function PropertyDetailPage({ propertyId: slug }: { propertyId: string })
     const status = (error as { status?: number } | undefined)?.status
     return <Unavailable notFound={status === 404 || status === 400} onRetry={refetch} />
   }
-  return <PropertyDetail property={searchDocToProperty(doc)} description={doc.description} />
+  return <PropertyDetail property={searchDocToProperty(doc)} description={doc.description} amenities={doc.amenities ?? []} />
 }
 
-function PropertyDetail({ property, description }: { property: ApiProperty; description: string | null }) {
+function PropertyDetail({
+  property,
+  description,
+  amenities,
+}: {
+  property: ApiProperty
+  description: string | null
+  amenities: Amenity[]
+}) {
   const { user } = useNav()
   const router = useRouter()
   const recordApiLead = useContactStore((s) => s.recordApiLead)
@@ -268,7 +278,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
       }
     }
     try {
-      const result = await createLead({ listingId: property.id, channel, ...extra }).unwrap()
+      const result = await createLead({ listingId: property.id, channel, ...extra, ...leadSourceFields("listing_page") }).unwrap()
       recordApiLead({
         accountId: user.id,
         leadId: result.lead.id,
@@ -286,7 +296,9 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
         // 409s — which the buyer must never be able to tell apart (BR-25).
         try {
           const call = await callLead(result.lead.id).unwrap()
-          setVirtualNumber(call.virtualNumber)
+          if (call.virtualNumber) setVirtualNumber(call.virtualNumber)
+          // "Connect" mode (spec §18 A): Exotel rings the buyer, then the seller.
+          else if (call.mode === "connect") flash("We're calling you now — pick up and we'll connect you to the owner.")
         } catch {
           // Same generic confirmation as every other channel.
         }
@@ -527,6 +539,16 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
                 </div>
               </section>
             </Reveal>
+
+            {/* Amenities — the seller's picks from the admin master list; hidden when none. */}
+            {amenities.length > 0 && (
+              <Reveal direction="up">
+                <section>
+                  <h2 className="font-serif text-2xl font-bold text-brand-secondary">Amenities</h2>
+                  <AmenityList amenities={amenities} className="mt-4" />
+                </section>
+              </Reveal>
+            )}
 
             {/* Location */}
             <Reveal direction="up">

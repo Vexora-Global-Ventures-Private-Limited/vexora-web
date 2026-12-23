@@ -6,6 +6,9 @@ import { useGetCrmSummaryQuery } from "@/store/api/leadsApi"
 import { useGetListingQuotaQuery } from "@/store/api/listingsApi"
 import { StatCard } from "@/components/dashboard/stat-card"
 import { ChannelMix, PipelineCounts, totalLeads } from "@/components/crm/overview-widgets"
+import { useCrmFeature } from "@/lib/crm/demo-mode"
+import { AdvancedAnalytics } from "@/components/crm/pro/advanced-analytics"
+import { ComingSoon } from "@/components/crm/pro/shared"
 
 /**
  * Lead analytics from the CRM endpoints (GET /crm/summary + recent leads'
@@ -16,6 +19,7 @@ export function AnalyticsTab({ tier }: { tier: Tier }) {
   const { data: summary } = useGetCrmSummaryQuery()
   const { data: quota } = useGetListingQuotaQuery()
   const total = totalLeads(summary)
+  const canAdvanced = useCrmFeature("analytics")
   const undelivered = summary?.undeliveredCount ?? 0
 
   return (
@@ -35,6 +39,8 @@ export function AnalyticsTab({ tier }: { tier: Tier }) {
       </div>
 
       <PipelineCounts tier={tier} />
+
+      {canAdvanced ? <AdvancedAnalytics /> : <ComingSoon feature="analytics" title="Funnel, response time and lead sources" />}
 
       {tier !== "M" && <ChannelMix />}
 

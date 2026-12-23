@@ -8,6 +8,12 @@ import { useContactStore, leadsForAccount, CHANNEL_LABEL, type ApiSentLead } fro
 import { useNav } from "@/lib/nav-store"
 import { useGetLeadQuery, type MercuryStatus } from "@/store/api/leadsApi"
 import { DataTable, type DataTableColumn } from "@/components/dashboard/data-table"
+import { MessageCircle } from "lucide-react"
+import { toast } from "sonner"
+import { getApiErrorMessage } from "@/lib/api-error"
+import { useCrmFeature } from "@/lib/crm/demo-mode"
+import { useGetMyEnquiriesQuery, useOpenChatThreadMutation } from "@/store/api/crmApi"
+import type { BuyerEnquiry } from "@/lib/crm/types"
 import { StatusPill } from "@/components/dashboard/status-pill"
 
 /**
@@ -49,18 +55,66 @@ function LeadStatus({ leadId, className }: { leadId: string; className?: string 
 
 const sentAgo = (iso: string) => formatDistanceToNow(new Date(iso), { addSuffix: true })
 
+type EnquiryRow = ApiSentLead & { buyerStatus?: string; href: string }
+
 /**
- * Every lead this buyer created via POST /leads on this device. The backend
- * has no "my sent enquiries" list yet (GET /users/me/enquiries is a stub
- * that always returns []), so the list itself is kept client-side.
+ * The buyer's "seller status" as text (CRM spec A9): a Mercury status key or
+ * a Jupiter/Venus seller's own stage name. Never reveals delivery (BR-25).
+ */
+function buyerStatusPill(status: string | undefined, className?: string) {
+  const known = status ? STATUS_LABEL[status as MercuryStatus] : undefined
+  if (known || !status || status.toLowerCase() === "new")
+    return (
+      <StatusPill tone={known?.tone ?? "info"} className={className}>
+        {known?.label ?? "Sent"}
+      </StatusPill>
+    )
+  return (
+    <StatusPill tone={/won|closed|booked/i.test(status) ? "neutral" : "success"} className={className}>
+      {status}
+    </StatusPill>
+  )
+}
+
+const fromApi = (e: BuyerEnquiry): EnquiryRow => ({
+  accountId: "",
+  leadId: e.leadId,
+  listingId: e.listing?._id ?? e.project?._id ?? "",
+  slug: e.listing?.slug ?? "",
+  title: e.listing?.title ?? e.project?.name ?? "Property",
+  location: e.listing?.city ?? [e.project?.locality, e.project?.city].filter(Boolean).join(", "),
+  channel: e.channel,
+  createdAt: e.createdAt,
+  buyerStatus: e.buyerStatus,
+  href: e.listing ? ROUTES.propertyDetail(e.listing.slug) : e.project ? ROUTES.projectDetail(e.project._id) : ROUTES.properties,
+})
+
+/**
+ * Every enquiry this buyer has sent — from GET /users/me/enquiries (live
+ * since 6 Dec 2026), so it's the same on every device. If that call fails,
+ * the copy kept on this device is shown instead.
  */
 export function EnquiriesTab() {
   const router = useRouter()
   const accountId = useNav((s) => s.user?.id)
   const allLeads = useContactStore((s) => s.apiLeads)
-  const enquiries = leadsForAccount(allLeads, accountId)
+  const canApi = useCrmFeature("buyerEnquiries")
+  const canChat = useCrmFeature("chat")
+  const [openThread] = useOpenChatThreadMutation()
+  const { data, isLoading, isError } = useGetMyEnquiriesQuery({ limit: 100 }, { skip: !canApi || !accountId })
+  const fromDevice: EnquiryRow[] = leadsForAccount(allLeads, accountId).map((l) => ({ ...l, href: ROUTES.propertyDetail(l.slug) }))
+  const usingApi = canApi && !!data && !isError
+  const enquiries: EnquiryRow[] = usingApi ? data.enquiries.map(fromApi) : fromDevice
+  const message = async (leadId: string) => {
+    try {
+      const t = await openThread(leadId).unwrap()
+      router.push(`${ROUTES.dashboard}?tab=messages&thread=${t._id}`)
+    } catch (err) {
+      toast.error(getApiErrorMessage(err) ?? "Couldn't open the chat.")
+    }
+  }
 
-  const columns: DataTableColumn<ApiSentLead>[] = [
+  const columns: DataTableColumn<EnquiryRow>[] = [
     {
       key: "property",
       header: "Property",
@@ -79,7 +133,7 @@ export function EnquiriesTab() {
     {
       key: "status",
       header: "Status",
-      render: (l) => <LeadStatus leadId={l.leadId} />,
+      render: (l) => (usingApi ? buyerStatusPill(l.buyerStatus) : <LeadStatus leadId={l.leadId} />),
     },
     {
       key: "createdAt",
@@ -90,12 +144,19 @@ export function EnquiriesTab() {
       key: "view",
       header: "",
       render: (l) => (
-        <button
-          onClick={() => router.push(ROUTES.propertyDetail(l.slug))}
-          className="flex items-center gap-1 text-xs font-bold text-brand-primary-dark hover:text-brand-secondary"
-        >
-          View <ArrowUpRight className="h-3 w-3" />
-        </button>
+        <span className="flex items-center gap-3">
+          {canChat && (
+            <button onClick={() => message(l.leadId)} className="flex items-center gap-1 text-xs font-bold text-brand-primary-dark hover:text-brand-secondary">
+              <MessageCircle className="h-3 w-3" /> Message
+            </button>
+          )}
+          <button
+            onClick={() => router.push(l.href)}
+            className="flex items-center gap-1 text-xs font-bold text-brand-primary-dark hover:text-brand-secondary"
+          >
+            View <ArrowUpRight className="h-3 w-3" />
+          </button>
+        </span>
       ),
     },
   ]
@@ -105,7 +166,9 @@ export function EnquiriesTab() {
       <div className="flex items-end justify-between gap-3">
         <div>
           <h2 className="font-serif text-2xl font-bold text-brand-secondary">Enquiries</h2>
-          <p className="text-sm text-brand-muted-foreground">Every contact request you&apos;ve sent from this device</p>
+          <p className="text-sm text-brand-muted-foreground">
+            {usingApi ? "Every contact request you've sent, on any device" : "Every contact request you've sent from this device"}
+          </p>
         </div>
         <button
           onClick={() => router.push(ROUTES.properties)}
@@ -115,7 +178,9 @@ export function EnquiriesTab() {
         </button>
       </div>
 
-      {enquiries.length === 0 ? (
+      {canApi && isLoading ? (
+        <div className="border border-brand-border bg-card p-8 text-center text-sm text-brand-muted-foreground">Loading your enquiries…</div>
+      ) : enquiries.length === 0 ? (
         <div className="border border-brand-border bg-card p-8 text-center text-sm text-brand-muted-foreground">
           No enquiries yet — contact an owner from any property page to get started.
         </div>
@@ -127,7 +192,7 @@ export function EnquiriesTab() {
             {enquiries.map((l) => (
               <button
                 key={l.leadId}
-                onClick={() => router.push(ROUTES.propertyDetail(l.slug))}
+                onClick={() => router.push(l.href)}
                 className="block w-full border border-brand-border bg-card p-4 text-left"
               >
                 <div className="flex items-start gap-3">
@@ -138,7 +203,7 @@ export function EnquiriesTab() {
                     </div>
                     <div className="mt-1.5 text-xs text-brand-secondary/65">{CHANNEL_LABEL[l.channel]}</div>
                   </div>
-                  <LeadStatus leadId={l.leadId} className="shrink-0" />
+                  {usingApi ? buyerStatusPill(l.buyerStatus, "shrink-0") : <LeadStatus leadId={l.leadId} className="shrink-0" />}
                 </div>
                 <div className="mt-3 flex items-center justify-between border-t border-brand-border/70 pt-3">
                   <span className="text-[11px] text-brand-secondary/50">{sentAgo(l.createdAt)}</span>

@@ -33,6 +33,12 @@ import { ReferralsTab } from "@/components/dashboards/tabs/referrals-tab"
 import { VerificationTab } from "@/components/dashboards/tabs/verification-tab"
 import { BillingHistory } from "@/components/billing/billing-history"
 import { greetingName } from "@/components/crm/overview-widgets"
+import { useCrmFeature, useCrmTier } from "@/lib/crm/demo-mode"
+import { CrmDemoBar } from "@/components/crm/pro/shared"
+import { CrmSettingsTab } from "@/components/crm/pro/crm-settings-tab"
+import { TasksTab } from "@/components/crm/pro/tasks-tab"
+import { MessagesTab } from "@/components/crm/pro/messages-tab"
+import { ListTodo, MessageCircle, SlidersHorizontal } from "lucide-react"
 
 export function DashboardPage() {
   const { user } = useNav()
@@ -61,6 +67,19 @@ export function DashboardPage() {
   })
   const isSellerTier = !!user && canSell(user)
   const { data: crmSummary } = useGetCrmSummaryQuery(undefined, { skip: !isRealAccount || !isSellerTier })
+  // CRM Phase 2/3 tabs appear once their backend is live (or in local demo mode).
+  const crmTier = useCrmTier(user?.tier ?? "F")
+  const canTasks = useCrmFeature("tasks")
+  const canFollowUps = useCrmFeature("leadProps")
+  const canChat = useCrmFeature("chat")
+  const canCustomize = [
+    useCrmFeature("customStages"),
+    useCrmFeature("customFields"),
+    useCrmFeature("tags"),
+    useCrmFeature("replyTemplates"),
+    useCrmFeature("rules"),
+    useCrmFeature("team"),
+  ].some(Boolean)
 
   // The (portal) layout guard already redirects to /login when there's no
   // session; this just avoids a null-ref flash during that redirect.
@@ -102,6 +121,8 @@ export function DashboardPage() {
             // Leads still in the first column ("new") — real count, not decoration.
             badge: newLeadCount(crmSummary, user.tier) || undefined,
           } satisfies ShellNavItem,
+          ...(canTasks || canFollowUps ? [{ id: "tasks", label: "Tasks & follow-ups", icon: ListTodo } satisfies ShellNavItem] : []),
+          ...(canCustomize ? [{ id: "crm-settings", label: "Customize CRM", icon: SlidersHorizontal } satisfies ShellNavItem] : []),
           { id: "ads", label: "Advertiser", icon: Megaphone, href: ROUTES.advertiser } satisfies ShellNavItem,
           { id: "analytics", label: "Analytics", icon: BarChart3 } satisfies ShellNavItem,
           { id: "reports", label: "Reports", icon: FileText, href: ROUTES.reports } satisfies ShellNavItem,
@@ -114,6 +135,7 @@ export function DashboardPage() {
         ]
       : []),
     ...(isPaidMember ? [{ id: "referrals", label: "Referrals", icon: Gift } satisfies ShellNavItem] : []),
+    ...(canChat ? [{ id: "messages", label: "Messages", icon: MessageCircle } satisfies ShellNavItem] : []),
     notificationsItem,
     // KYC → trust badge. Real accounts only (demo accounts have no API session).
     ...(user.id ? [{ id: "verification", label: "Verification", icon: BadgeCheck } satisfies ShellNavItem] : []),
@@ -144,13 +166,21 @@ export function DashboardPage() {
         <>Welcome back, {greetingName(user)} — you&apos;re on the <b className="text-brand-primary-dark">{user.tierName}</b> plan.</>
       }
     >
+      {["leads", "analytics", "tasks", "crm-settings", "messages", "enquiries", "projects"].includes(tab) && (
+        <div className="mb-5">
+          <CrmDemoBar />
+        </div>
+      )}
       {tab === "overview" && renderOverview()}
       {showBuyerTabs && tab === "shortlist" && <ShortlistTab />}
       {showBuyerTabs && tab === "enquiries" && <EnquiriesTab />}
       {isSeller && !isVenusSeller && tab === "listings" && <ListingsTab tier={user.tier} />}
       {isVenusSeller && tab === "projects" && <ProjectsTab />}
-      {isSeller && tab === "leads" && <LeadsTab tier={user.tier} />}
-      {isSeller && tab === "analytics" && <AnalyticsTab tier={user.tier} />}
+      {isSeller && tab === "leads" && <LeadsTab key={crmTier} tier={crmTier} />}
+      {isSeller && tab === "analytics" && <AnalyticsTab tier={crmTier} />}
+      {isSeller && tab === "tasks" && <TasksTab />}
+      {isSeller && tab === "crm-settings" && <CrmSettingsTab key={crmTier} tier={crmTier} />}
+      {tab === "messages" && <MessagesTab />}
       {isPaidMember && tab === "referrals" && <ReferralsTab user={user} />}
       {tab === "notifications" && <NotificationsTab />}
       {user.id && tab === "verification" && <VerificationTab isPaidMember={isPaidMember} />}

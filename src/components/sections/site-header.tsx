@@ -62,8 +62,10 @@ export function SiteHeader() {
           pins it permanently visible at lg+, same as before this change). */}
       <div
         className={cn(
-          "relative overflow-hidden transition-[max-height,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:max-h-24 lg:opacity-100",
-          navHidden ? "max-h-0 opacity-0" : "max-h-24 opacity-100",
+          "relative transition-[max-height,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:max-h-24 lg:overflow-visible lg:opacity-100",
+          // Clip only while folded away: when shown, overflow must stay
+          // visible or the search suggestion list under the box is cut off.
+          navHidden ? "max-h-0 overflow-hidden opacity-0" : "max-h-24 overflow-visible opacity-100",
           scrolled
             ? "border-b border-brand-border/80 bg-white/94 shadow-[var(--shadow-royal-sm)] lg:bg-white/90 lg:backdrop-blur-xl dark:bg-brand-tertiary/94 dark:lg:bg-brand-tertiary/90"
             : "bg-white/94 backdrop-blur-xl lg:bg-transparent lg:backdrop-blur-none dark:bg-brand-tertiary/94 dark:lg:bg-transparent",

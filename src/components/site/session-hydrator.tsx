@@ -8,6 +8,7 @@ import { useLoadSession } from "@/hooks/use-auth"
 import { getAccessToken } from "@/lib/auth-tokens"
 import { baseApi } from "@/store/api/baseApi"
 import { useAppDispatch } from "@/store/hooks"
+import { captureAdFromUrl } from "@/lib/crm/ad-attribution"
 
 // localStorage keys written by nav-store / auth-tokens / shortlist-store.
 const SESSION_KEYS = new Set(["vxp-session", "vxp-access-token", "vxp-refresh-token", "vxp-shortlist-demo"])
@@ -19,6 +20,7 @@ export function SessionHydrator() {
   const dispatch = useAppDispatch()
 
   useEffect(() => {
+    captureAdFromUrl()
     useNav.persist?.rehydrate()
     useContactStore.persist?.rehydrate()
     useShortlistStore.persist?.rehydrate()

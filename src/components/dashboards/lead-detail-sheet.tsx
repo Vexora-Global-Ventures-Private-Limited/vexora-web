@@ -26,8 +26,10 @@ import {
   useCallLeadMutation,
   useGetLeadQuery,
   type CrmStage,
+  type Lead,
   type MercuryStatus,
 } from "@/store/api/leadsApi"
+import { LeadWorkspace } from "@/components/crm/pro/lead-workspace"
 import {
   CHANNEL_LABEL,
   MERCURY_STATUSES,
@@ -37,6 +39,8 @@ import {
   stageOf,
   stageTone,
   timeAgo,
+  toCrmLeadRow,
+  describeActivity,
   type CrmLeadRow,
 } from "@/components/crm/crm-lead"
 
@@ -48,6 +52,8 @@ type LeadDetailSheetProps = {
   onOpenChange: (open: boolean) => void
   /** Mercury status / Jupiter-Venus stage move — owned by the pipeline so the list updates too. */
   onMove: (lead: CrmLeadRow, target: { status?: MercuryStatus; stageId?: string }) => void
+  /** Phase 2/3 edits (follow-up, tags, fields…) — lets the list show the change without a reload. */
+  onLeadChanged?: (lead: Lead) => void
 }
 
 /**
@@ -59,11 +65,11 @@ type LeadDetailSheetProps = {
 /** Client-side cap — the API's own limit can't be probed without a paid account. */
 const NOTE_MAX_LENGTH = 1000
 
-export function LeadDetailSheet({ lead, tier, stages, open, onOpenChange, onMove }: LeadDetailSheetProps) {
+export function LeadDetailSheet({ lead, tier, stages, open, onOpenChange, onMove, onLeadChanged }: LeadDetailSheetProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-hidden border-brand-border p-0 sm:max-w-[420px]">
-        {lead && <LeadDetail key={lead.id} lead={lead} tier={tier} stages={stages} onMove={onMove} />}
+        {lead && <LeadDetail key={lead.id} lead={lead} tier={tier} stages={stages} onMove={onMove} onLeadChanged={onLeadChanged} />}
       </SheetContent>
     </Sheet>
   )
@@ -74,12 +80,18 @@ function LeadDetail({
   tier,
   stages,
   onMove,
+  onLeadChanged,
 }: {
   lead: CrmLeadRow
   tier: Tier
   stages: CrmStage[]
   onMove: LeadDetailSheetProps["onMove"]
+  onLeadChanged?: LeadDetailSheetProps["onLeadChanged"]
 }) {
+  // The freshest copy (GET /leads/:id is re-fetched after every edit) for
+  // the Phase 2/3 properties; the list row is the fallback while it loads.
+  const { data: fresh } = useGetLeadQuery(lead.id)
+  const live = fresh ? { ...lead, ...pickProps(toCrmLeadRow(fresh.lead)) } : lead
   const delivered = lead.delivery === "delivered"
   const isKanbanTier = tier === "J" || tier === "V"
   const stage = stageOf(lead, stages)
@@ -170,6 +182,8 @@ function LeadDetail({
               )}
             </div>
 
+            <LeadWorkspace lead={live} tier={tier} onLeadChanged={onLeadChanged} />
+
             <ActivityTimeline leadId={lead.id} />
           </div>
         )}
@@ -196,7 +210,7 @@ function MaskedCall({ leadId }: { leadId: string }) {
     }
   }
 
-  const expiry = data ? new Date(data.expiresAt) : null
+  const expiry = data?.expiresAt ? new Date(data.expiresAt) : null
   const expiryLabel =
     expiry && !Number.isNaN(expiry.getTime())
       ? expiry.toLocaleString("en-IN", {
@@ -209,13 +223,29 @@ function MaskedCall({ leadId }: { leadId: string }) {
 
   return (
     <div className="border border-brand-border bg-brand-tertiary/40 p-3">
-      {data ? (
+      {data && !data.virtualNumber ? (
+        <div className="text-xs text-brand-secondary">
+          {/* Connect mode (spec §18 A): Exotel rings you first, then the buyer. */}
+          <b>We&apos;re calling you now</b> — pick up and you&apos;ll be connected to the buyer. Neither of you sees the other&apos;s real number.
+          <button
+            type="button"
+            onClick={start}
+            disabled={isLoading}
+            className="mt-1 block text-[11px] font-semibold text-brand-primary-dark hover:text-brand-secondary disabled:opacity-60"
+          >
+            {isLoading ? "Calling…" : "Call again"}
+          </button>
+        </div>
+      ) : data?.virtualNumber ? (
         <div className="text-xs text-brand-secondary">
           Call{" "}
           <a href={`tel:${data.virtualNumber.replace(/\s+/g, "")}`} className="font-mono text-sm font-bold underline">
             {data.virtualNumber}
           </a>{" "}
           — it forwards to the buyer without either of you seeing the other&apos;s real number.
+          {data.provider === "mock" && (
+            <div className="mt-1 text-[11px] font-semibold text-amber-700">Demo number — calls aren&apos;t connected yet.</div>
+          )}
           {expiryLabel && (
             <div className="mt-1 text-[11px] text-brand-muted-foreground">Valid until {expiryLabel}</div>
           )}
@@ -309,16 +339,31 @@ function ActivityTimeline({ leadId }: { leadId: string }) {
           </p>
         )}
         {!isLoading && !isError && activities.length === 0 && (
-          <p className="text-[11px] text-brand-muted-foreground">No notes yet.</p>
+          <p className="text-[11px] text-brand-muted-foreground">No activity yet.</p>
         )}
-        {activities.map((a) => (
-          <div key={a._id} className="border border-brand-border bg-card px-3 py-2">
-            <div className="whitespace-pre-wrap text-sm text-brand-secondary">
-              {a.note ?? a.payload?.note ?? a.type ?? "Activity"}
+        {activities.map((a) => {
+          const d = describeActivity(a)
+          return (
+            <div
+              key={a._id}
+              className={
+                d.kind === "note"
+                  ? "border border-brand-border bg-card px-3 py-2"
+                  : "border-l-2 border-brand-primary/40 bg-brand-tertiary/30 px-3 py-1.5"
+              }
+            >
+              <div className={d.kind === "note" ? "whitespace-pre-wrap text-sm text-brand-secondary" : "text-xs text-brand-secondary/80"}>
+                {d.kind === "call" ? "📞 " : ""}
+                {d.title}
+              </div>
+              {d.detail && <div className="text-[11px] text-brand-secondary/60">{d.detail}</div>}
+              <div className="mt-0.5 text-[10px] text-brand-muted-foreground">
+                {timeAgo(a.createdAt)}
+                {a.actorType === "system" ? " · automatic" : a.actorName ? ` · ${a.actorName}` : ""}
+              </div>
             </div>
-            <div className="mt-1 text-[10px] text-brand-muted-foreground">{timeAgo(a.createdAt)}</div>
-          </div>
-        ))}
+          )
+        })}
       </div>
     </div>
   )
@@ -354,4 +399,20 @@ function DetailRow({
       </div>
     </div>
   )
+}
+
+/** Only the Phase 2/3 properties — the base row keeps the list's enrichment. */
+function pickProps(r: CrmLeadRow): Partial<CrmLeadRow> {
+  return {
+    followUpAt: r.followUpAt,
+    followUpNote: r.followUpNote,
+    priority: r.priority,
+    tagIds: r.tagIds,
+    assigneeId: r.assigneeId,
+    openTaskCount: r.openTaskCount,
+    customFields: r.customFields,
+    coBrokerName: r.coBrokerName,
+    status: r.status,
+    stageId: r.stageId ?? undefined,
+  } as Partial<CrmLeadRow>
 }

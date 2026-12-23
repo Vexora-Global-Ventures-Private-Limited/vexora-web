@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation"
 import { ArrowLeft, Building2, MapPin, Pencil } from "lucide-react"
 import { ROUTES } from "@/lib/routes"
 import { useNav } from "@/lib/nav-store"
+import { ProjectEnquiry } from "@/components/crm/pro/project-enquiry"
 import { formatPaise, placeholderImages } from "@/lib/api-mappers"
 import { getApiErrorCode } from "@/lib/api-error"
 import { useGetMyBuilderProfileQuery, useGetProjectQuery } from "@/store/api/listingsApi"
@@ -17,8 +18,8 @@ import {
  * Public project page for a real (API) project — GET /projects/:id returns
  * the project with its towers and units. Projects carry no photos, contacts
  * or amenities in the API, so this is an inventory view, not the prototype's
- * full brochure page. There's no project-enquiry endpoint either, so no
- * contact form here — buyers browse availability.
+ * full brochure page. Buyers can enquire once project enquiries are live
+ * (CRM spec C8 — POST /leads with projectId).
  */
 export function ApiProjectDetail({ projectId }: { projectId: string }) {
   const router = useRouter()
@@ -113,6 +114,19 @@ export function ApiProjectDetail({ projectId }: { projectId: string }) {
         </div>
 
         {project.description && <p className="mt-6 whitespace-pre-line break-words text-sm leading-relaxed text-brand-secondary/75">{project.description}</p>}
+
+        <div className="mt-8">
+          <ProjectEnquiry
+            projectId={project._id}
+            projectName={project.name}
+            isOwner={isOwner}
+            units={(project.towers ?? []).flatMap((t) =>
+              (t.units ?? [])
+                .filter((u) => u.status === "available")
+                .map((u) => ({ _id: u._id, label: `${t.name} · ${u.unitNumber} · ${u.bhk} BHK` })),
+            )}
+          />
+        </div>
 
         <h2 className="mt-10 flex items-center gap-2 font-serif text-xl font-bold text-brand-secondary">
           <Building2 className="h-5 w-5 text-brand-primary-dark" /> Inventory

@@ -3,6 +3,9 @@ import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from "@reduxjs/toolk
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from "@/lib/auth-tokens"
 import { useNav } from "@/lib/nav-store"
 import { ROUTES } from "@/lib/routes"
+import { crmDemoTier, isCrmDemoOn } from "@/lib/crm/demo-mode"
+import { handleCrmMock, isCrmMockPath } from "@/lib/crm/mock/router"
+import { crmAccountHeader, crmActingRole } from "@/lib/crm/account-store"
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL,
@@ -10,9 +13,13 @@ const rawBaseQuery = fetchBaseQuery({
   // never gets a response) leaves the UI spinning forever. Surfaces as
   // status "TIMEOUT_ERROR".
   timeout: 30_000,
-  prepareHeaders: (headers) => {
+  prepareHeaders: (headers, { arg }) => {
     const accessToken = getAccessToken()
     if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`)
+    // CRM spec §17: act inside another seller's CRM (team member).
+    const url = typeof arg === "string" ? arg : arg.url
+    const account = crmAccountHeader()
+    if (account && url.startsWith("/api/v1/crm/")) headers.set("X-CRM-Account", account)
     return headers
   },
 })
@@ -148,11 +155,39 @@ function withFreshRefreshToken(args: string | FetchArgs): string | FetchArgs {
  * retry the original request once. If the refresh itself is rejected, the
  * session is unrecoverable — see endDeadSession.
  */
+/**
+ * CRM demo mode (local development only): CRM requests are answered by the
+ * in-browser stand-in that implements CRM-API-SPEC-FOR-AMAAN.md, so nothing
+ * reaches the production backend. Returns null when the request isn't a CRM
+ * one or demo mode is off.
+ */
+async function crmDemoQuery(args: string | FetchArgs) {
+  if (!isCrmDemoOn()) return null
+  const fa: FetchArgs = typeof args === "string" ? { url: args } : args
+  const [path, query = ""] = fa.url.split("?")
+  if (!isCrmMockPath(path)) return null
+  const params: Record<string, string> = Object.fromEntries(new URLSearchParams(query))
+  for (const [k, v] of Object.entries((fa.params ?? {}) as Record<string, unknown>)) {
+    if (v !== undefined && v !== null && v !== "") params[k] = String(v)
+  }
+  const tier = crmDemoTier() ?? useNav.getState().user?.tier ?? "J"
+  await new Promise((r) => setTimeout(r, 180))
+  const res = handleCrmMock(fa.method ?? "GET", path, params, fa.body, tier === "F" ? "J" : tier, {
+    accountId: crmAccountHeader(),
+    role: crmActingRole(),
+  })
+  if (!res) return { error: { status: 404, data: { error: { code: "NOT_FOUND", message: "Not in the CRM demo" } } } as FetchBaseQueryError }
+  return res.status < 400 ? { data: res.data } : { error: { status: res.status, data: res.data } as FetchBaseQueryError }
+}
+
 const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
   args,
   api,
   extraOptions,
 ) => {
+  const demo = await crmDemoQuery(args)
+  if (demo) return demo
+
   let result = await rawBaseQuery(args, api, extraOptions)
 
   // Anonymous visitors hitting a bearer-only endpoint have no session to
@@ -189,6 +224,19 @@ export const baseApi = createApi({
     "Referrals",
     "Kyc",
     "Badges",
+    "CrmTasks",
+    "CrmTags",
+    "CrmStages",
+    "CrmFields",
+    "CrmViews",
+    "CrmTemplates",
+    "CrmRules",
+    "CrmTeam",
+    "CrmSettings",
+    "CrmAnalytics",
+    "Chat",
+    "Enquiries",
+    "MyProjects",
   ],
   endpoints: () => ({}),
 })

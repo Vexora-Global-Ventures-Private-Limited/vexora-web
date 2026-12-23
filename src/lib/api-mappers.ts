@@ -79,7 +79,7 @@ export function formatLocation(doc: Pick<SearchDocument, "locality" | "sub_local
  *
  * `id` is the listing id (what shortlists/leads take); `slug` is what the
  * public detail route takes — always link with ROUTES.propertyDetail(slug).
- * Fields the API simply doesn't have (baths, amenities, transparency, RERA)
+ * Fields the API simply doesn't have (baths, transparency, RERA)
  * are left empty/omitted rather than invented. Photos: real ones first
  * (backend added `photos` 2026-10-31), stock placeholder only when a
  * listing genuinely has none uploaded yet.
@@ -113,7 +113,7 @@ export function searchDocToProperty(doc: SearchDocument): Property & { slug: str
     type: TYPE_LABEL[doc.property_type] ?? "Apartment",
     status: "Ready to Move",
     purpose: doc.purpose === "rent" ? "Rent" : "Sale",
-    amenities: [],
+    amenities: (doc.amenities ?? []).map((a) => a.name),
     priority: RANK_PRIORITY[doc.rank_bucket] ?? "Organic",
     tags: [
       ...(doc.rank_bucket === 0 ? ["Sponsored"] : doc.rank_bucket === 1 ? ["Featured"] : []),
@@ -140,10 +140,12 @@ export function toShortlistSnapshot(p: ApiProperty) {
   }
 }
 
-/** Suggestions are built server-side as "<title> — <locality>, <city>" and print a literal "undefined" when locality is missing. */
-export function cleanSuggestion(s: string) {
-  return s
-    .replace(/\bundefined,\s*/g, "")
-    .replace(/,\s*undefined\b/g, "")
-    .replace(/\s—\s*(undefined)?\s*$/, "")
+/**
+ * Listing title for display: drops long digit runs (6+ digits, e.g. the
+ * timestamps test listings carry — "Amit Flat 1789383123335" → "Amit Flat").
+ * Real numbers in titles (a 4-digit sq.ft, "2BHK") are kept.
+ */
+export function displayTitle(title: string) {
+  return title.replace(/\s*\b\d{6,}\b/g, "").replace(/\s{2,}/g, " ").trim() || title
 }
+
