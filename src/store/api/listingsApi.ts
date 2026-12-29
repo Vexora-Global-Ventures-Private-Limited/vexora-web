@@ -1,4 +1,5 @@
 import { baseApi } from "./baseApi"
+import type { MyProject } from "@/lib/crm/types"
 
 export type ListingStatus = "draft" | "pending_review" | "live" | "rejected" | "expired" | "removed" | string
 
@@ -94,7 +95,8 @@ export type BuilderProfile = {
   isFeatured?: boolean
   badge?: string | null
   projectCount?: number
-  projects?: Project[]
+  /** GET /builders/{slug} (live 26 Dec, CRM spec B4): summary rows, same shape as GET /projects/mine. */
+  projects?: (Project | MyProject)[]
 }
 
 export type BuilderProfileBody = {

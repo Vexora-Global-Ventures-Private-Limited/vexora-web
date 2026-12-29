@@ -1,4 +1,5 @@
 import { baseApi } from "./baseApi"
+import { normalizeCrmSummary } from "./leadsApi"
 import type {
   BulkAction,
   BuyerEnquiry,
@@ -52,7 +53,7 @@ export const crmApi = baseApi.injectEndpoints({
     }),
     getCrmSummaryFull: b.query<CrmSummaryFull, void>({
       query: () => ({ url: "/api/v1/crm/summary" }),
-      transformResponse: unwrap,
+      transformResponse: (res: Data<CrmSummaryFull>) => normalizeCrmSummary(res.data),
       providesTags: ["CrmLeads", "CrmTasks"],
     }),
     // C1

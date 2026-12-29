@@ -59,7 +59,8 @@ export function toCrmLeadRow(lead: Lead): CrmLeadRow {
     channel: lead.channel,
     delivery: lead.delivery,
     status: lead.mercuryStatus ?? "new",
-    stageId: str(raw.stageId),
+    // A4 renamed crmStageId → stageId on list rows; GET /leads/{id} may still send the old name.
+    stageId: str(raw.stageId) ?? str(raw.crmStageId),
     message: str(lead.message),
     preferredTime: str(lead.preferredTime),
     createdAt: lead.createdAt,

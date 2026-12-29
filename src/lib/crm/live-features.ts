@@ -10,7 +10,7 @@ export const CRM_LIVE = {
   pipeline: true,
   buyerEnquiries: true, // GET /users/me/enquiries, built 6 Dec 2026
   // Part B / C / D — not live yet.
-  projectsMine: false, // B4
+  projectsMine: true, // B4 — live 26 Dec 2026
   summaryExtras: false, // A5: byChannel, followUps, tasks
   leadProps: false, // C1: PATCH /crm/leads/:id (follow-up, priority, tags)
   tasks: false, // C3

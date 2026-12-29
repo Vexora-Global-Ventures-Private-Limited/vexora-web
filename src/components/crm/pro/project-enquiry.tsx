@@ -14,7 +14,7 @@ import { leadSourceFields } from "@/lib/crm/ad-attribution"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { ComingSoon, fromLocalInput, goldBtn } from "@/components/crm/pro/shared"
+import { ComingSoon, fromLocalInput, goldBtn, toLocalInput } from "@/components/crm/pro/shared"
 
 const CHANNELS: { id: LeadChannel; label: string; icon: typeof Send }[] = [
   { id: "whatsapp", label: "WhatsApp", icon: Send },
@@ -119,7 +119,15 @@ export function ProjectEnquiry({
       {needsTime && (
         <label className="block text-xs text-brand-secondary/70">
           Preferred time
-          <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className="mt-1 h-9 max-w-xs bg-card text-sm" />
+          <Input
+            type="datetime-local"
+            value={when}
+            min={toLocalInput(new Date().toISOString())}
+            max={toLocalInput(new Date(Date.now() + 60 * 86_400_000).toISOString())}
+            onChange={(e) => setWhen(e.target.value)}
+            className="mt-1 h-9 max-w-xs bg-card text-sm"
+          />
+          <span className="mt-1 block text-[11px] text-brand-muted-foreground">Within the next 60 days.</span>
         </label>
       )}
       {(channel === "enquiry_form" || channel === "callback") && (

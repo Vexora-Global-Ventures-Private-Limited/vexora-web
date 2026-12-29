@@ -412,12 +412,27 @@ on("POST", "/api/v1/leads", (db, { body }) => {
   if (body.unitId && !body.projectId) return invalid("unitId", "ONLY_WITH_PROJECT")
   if (body.source && !["listing_page", "project_page", "search", "featured_ad"].includes(String(body.source))) return invalid("source", "INVALID")
   if (typeof body.message === "string" && body.message.length > 2000) return invalid("message", "TOO_LONG")
+  // Same rules as the live backend (26 Dec): preferredTime between now and +60 days.
+  if (body.preferredTime !== undefined) {
+    const t = Date.parse(String(body.preferredTime))
+    if (Number.isNaN(t) || t < Date.now() - 60_000 || t > Date.now() + 60 * DAY) return invalid("preferredTime", "PREFERRED_TIME_RANGE")
+  }
+  // Repeat-lead protection (B1): same listing/project + channel within 24 h → the original lead, 200.
+  const target = String(body.listingId ?? body.projectId)
+  const repeat = db.enquiries.find(
+    (e) => (e.listing?._id === target || e.project?._id === target) && e.channel === channel && Date.now() - Date.parse(e.createdAt) < DAY,
+  )
+  if (repeat) return ok({ lead: { id: repeat.leadId, channel, delivery: "delivered" }, whatsappUrl: null, quotaRemaining: null, deduplicated: true })
   const project = body.projectId ? db.projects.find((p) => p._id === body.projectId) : null
   const listing = body.listingId ? db.listings.find((l) => l._id === body.listingId) : null
   const leadId = newId(db)
   db.enquiries.unshift({
     leadId,
-    listing: listing ? { _id: listing._id, slug: listing.slug, title: listing.title, city: listing.city, cover: null, price: 0 } : null,
+    listing: listing
+      ? { _id: listing._id, slug: listing.slug, title: listing.title, city: listing.city, cover: null, price: 0 }
+      : body.listingId
+        ? { _id: String(body.listingId), slug: "", title: "Listing", city: "", cover: null, price: 0 }
+        : null,
     project: project ? { _id: project._id, name: project.name, city: project.city, locality: project.locality } : body.projectId ? { _id: String(body.projectId), name: "Project", city: "", locality: "" } : null,
     channel,
     createdAt: nowIso(),

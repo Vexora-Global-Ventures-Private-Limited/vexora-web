@@ -16,6 +16,8 @@ export type CreateLeadResult = {
   quotaRemaining: number | null
   /** Only on the undelivered path — same positive tone by design (BR-25). */
   confirmation?: string
+  /** Same buyer + listing + channel within 24 h: the ORIGINAL lead came back (200), no quota spent (CRM spec B1, live 26 Dec). */
+  deduplicated?: boolean
 }
 
 export type Lead = {
@@ -62,6 +64,37 @@ export type CrmSummary = {
   byStage: { stageId: string; count: number }[]
   /** How a lapsed seller learns leads are waiting — no push for undelivered leads. */
   undeliveredCount: number
+}
+
+type Loose = Record<string, unknown>
+const asCount = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : Number(v) || 0)
+/** Rows from either an array `[{ key, count }]` or a map `{ key: count }` (Mongo $group shapes vary). */
+function countRows(v: unknown, keys: string[]): { key: string | null; count: number }[] {
+  if (Array.isArray(v))
+    return v.map((r: Loose) => {
+      const k = keys.map((n) => r?.[n]).find((x) => x !== undefined)
+      return { key: k == null || k === "" ? null : String(k), count: asCount(r?.count) }
+    })
+  if (v && typeof v === "object")
+    return Object.entries(v as Loose).map(([k, c]) => ({ key: k === "null" || k === "" ? null : k, count: asCount(c) }))
+  return []
+}
+
+/**
+ * GET /crm/summary, made safe for every screen: the docs only say
+ * "{ byMercuryStatus, byStage, undeliveredCount }" without the inner shape,
+ * and A4 renamed crmStageId → stageId on lead rows (maybe not here yet).
+ */
+export function normalizeCrmSummary<T extends Loose>(raw: T | null | undefined): T & CrmSummary {
+  const r = (raw ?? {}) as Loose
+  return {
+    ...(r as T),
+    byMercuryStatus: countRows(r.byMercuryStatus, ["status", "mercuryStatus", "_id"])
+      .filter((x) => x.key)
+      .map((x) => ({ status: x.key as MercuryStatus, count: x.count })),
+    byStage: countRows(r.byStage, ["stageId", "crmStageId", "_id"]).map((x) => ({ stageId: x.key as string, count: x.count })),
+    undeliveredCount: asCount(r.undeliveredCount),
+  }
 }
 
 export type CrmLeadsParams = {
@@ -118,7 +151,7 @@ export const leadsApi = baseApi.injectEndpoints({
     }),
     getCrmSummary: builder.query<CrmSummary, void>({
       query: () => ({ url: "/api/v1/crm/summary" }),
-      transformResponse: (res: { data: CrmSummary }) => res.data,
+      transformResponse: (res: { data: CrmSummary }) => normalizeCrmSummary(res.data),
       providesTags: ["CrmLeads"],
     }),
     // Jupiter/Venus only — the caller's own tier decides the board.
