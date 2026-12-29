@@ -18,7 +18,8 @@ import { useContactStore, leadsForAccount, LEAD_MESSAGE_MAX, CHANNEL_LABEL } fro
 import { useShortlistStore } from "@/lib/shortlist-store"
 import { searchDocToProperty, toShortlistSnapshot, type ApiProperty } from "@/lib/api-mappers"
 import { getApiErrorCode, getApiErrorMessage } from "@/lib/api-error"
-import { useGetPropertyBySlugQuery, useSearchQuery } from "@/store/api/searchApi"
+import { useGetPropertyBySlugQuery, useSearchQuery, type Amenity } from "@/store/api/searchApi"
+import { AmenityList } from "@/components/property/amenities"
 import {
   useGetQuotaQuery,
   useLazyGetProfileQuery,
@@ -27,6 +28,7 @@ import {
   type ProfileRequirement,
 } from "@/store/api/usersApi"
 import { useCallLeadMutation, useCreateLeadMutation, type LeadChannel } from "@/store/api/leadsApi"
+import { leadSourceFields } from "@/lib/crm/ad-attribution"
 import { useReportAbuseMutation } from "@/store/api/referralsApi"
 import { VerifyContactField } from "@/components/settings/verify-contact-field"
 import { Badge } from "@/components/ui/badge"
@@ -52,10 +54,29 @@ const formatWhen = (iso: string) => formatDistanceToNow(new Date(iso), { addSuff
 
 /** Same copy for delivered and undelivered leads — the buyer is never told the seller lapsed (BR-25). */
 const GENERIC_SENT = "Your request was sent — the owner will reach out shortly."
+// Same wording whether the seller is active or lapsed (BR-25) — it only says no contact was used.
+const ALREADY_SENT = "You already sent this today — the owner has your request. No extra contact was used."
 
 type Gate = "mobile" | "profile" | "expired" | "quota" | "repeat" | null
 
 type ContactRequest = { channel: LeadChannel; extra?: { message?: string; preferredTime?: string } }
+
+/** Backend rule (CRM spec B2, live 26 Dec): preferredTime must be a real date between now and +60 days. */
+const PREFERRED_MAX_DAYS = 60
+const localInput = (d: Date) => {
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+const maxPreferredIso = () => {
+  const d = new Date(Date.now() + PREFERRED_MAX_DAYS * 86_400_000)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
+}
+/** A visit date → ISO at 11 am that day, or an hour from now if that's already past. */
+const visitDateToIso = (ymd: string) => {
+  const at11 = new Date(`${ymd}T11:00`)
+  const soonest = Date.now() + 3_600_000
+  return new Date(Math.max(at11.getTime(), soonest)).toISOString()
+}
 
 const todayIso = () => {
   const d = new Date()
@@ -75,10 +96,18 @@ export function PropertyDetailPage({ propertyId: slug }: { propertyId: string })
     const status = (error as { status?: number } | undefined)?.status
     return <Unavailable notFound={status === 404 || status === 400} onRetry={refetch} />
   }
-  return <PropertyDetail property={searchDocToProperty(doc)} description={doc.description} />
+  return <PropertyDetail property={searchDocToProperty(doc)} description={doc.description} amenities={doc.amenities ?? []} />
 }
 
-function PropertyDetail({ property, description }: { property: ApiProperty; description: string | null }) {
+function PropertyDetail({
+  property,
+  description,
+  amenities,
+}: {
+  property: ApiProperty
+  description: string | null
+  amenities: Amenity[]
+}) {
   const { user } = useNav()
   const router = useRouter()
   const recordApiLead = useContactStore((s) => s.recordApiLead)
@@ -268,7 +297,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
       }
     }
     try {
-      const result = await createLead({ listingId: property.id, channel, ...extra }).unwrap()
+      const result = await createLead({ listingId: property.id, channel, ...extra, ...leadSourceFields("listing_page") }).unwrap()
       recordApiLead({
         accountId: user.id,
         leadId: result.lead.id,
@@ -286,7 +315,9 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
         // 409s — which the buyer must never be able to tell apart (BR-25).
         try {
           const call = await callLead(result.lead.id).unwrap()
-          setVirtualNumber(call.virtualNumber)
+          if (call.virtualNumber) setVirtualNumber(call.virtualNumber)
+          // "Connect" mode (spec §18 A): Exotel rings the buyer, then the seller.
+          else if (call.mode === "connect") flash("We're calling you now — pick up and we'll connect you to the owner.")
         } catch {
           // Same generic confirmation as every other channel.
         }
@@ -300,7 +331,7 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
       }
       setShowCallback(false)
       setShowVisit(false)
-      flash(result.confirmation ?? GENERIC_SENT)
+      flash(result.deduplicated ? ALREADY_SENT : result.confirmation ?? GENERIC_SENT)
     } catch (err) {
       whatsappTab?.close()
       const code = getApiErrorCode(err)
@@ -528,6 +559,16 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
               </section>
             </Reveal>
 
+            {/* Amenities — the seller's picks from the admin master list; hidden when none. */}
+            {amenities.length > 0 && (
+              <Reveal direction="up">
+                <section>
+                  <h2 className="font-serif text-2xl font-bold text-brand-secondary">Amenities</h2>
+                  <AmenityList amenities={amenities} className="mt-4" />
+                </section>
+              </Reveal>
+            )}
+
             {/* Location */}
             <Reveal direction="up">
               <section>
@@ -692,16 +733,17 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
                           >
                             <div className="flex gap-2 border border-brand-border-light bg-brand-surface/40 p-3">
                               <input
+                                type="datetime-local"
                                 value={callbackTime}
+                                min={localInput(new Date())}
+                                max={`${maxPreferredIso()}T23:59`}
                                 onChange={(e) => setCallbackTime(e.target.value)}
-                                maxLength={100}
-                                aria-label="Preferred callback time"
-                                placeholder="Preferred time (e.g. 6 PM today)"
+                                aria-label="Preferred callback time (optional)"
                                 className="w-full border border-brand-border-light bg-card px-3 py-2 text-xs outline-none focus:border-brand-primary"
                               />
                               <button
-                                disabled={isSending || busy}
-                                onClick={() => requestContact("callback", callbackTime.trim() ? { preferredTime: callbackTime.trim() } : undefined)}
+                                disabled={isSending || busy || (!!callbackTime && new Date(callbackTime).getTime() < Date.now())}
+                                onClick={() => requestContact("callback", callbackTime ? { preferredTime: new Date(callbackTime).toISOString() } : undefined)}
                                 className="shrink-0 bg-ink-black px-3 py-2 text-xs font-bold text-brand-primary disabled:opacity-60"
                               >
                                 Request
@@ -760,14 +802,15 @@ function PropertyDetail({ property, description }: { property: ApiProperty; desc
                               type="date"
                               value={visitDate}
                               min={todayIso()}
+                              max={maxPreferredIso()}
                               aria-label="Visit date"
                               onChange={(e) => setVisitDate(e.target.value)}
                               className="w-full border border-brand-border-light bg-card px-3 py-2 text-xs outline-none focus:border-brand-primary"
                             />
                             <button
                               // A visit needs a date, and not one in the past.
-                              disabled={isSending || busy || !visitDate || visitDate < todayIso()}
-                              onClick={() => requestContact("site_visit", { preferredTime: visitDate })}
+                              disabled={isSending || busy || !visitDate || visitDate < todayIso() || visitDate > maxPreferredIso()}
+                              onClick={() => requestContact("site_visit", { preferredTime: visitDateToIso(visitDate) })}
                               className="shrink-0 bg-ink-black px-3 py-2 text-xs font-bold text-brand-primary disabled:opacity-60"
                             >
                               Book visit

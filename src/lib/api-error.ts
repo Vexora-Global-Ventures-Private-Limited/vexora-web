@@ -19,6 +19,12 @@ export function getApiErrorCode(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined
 }
 
+/** The backend's `error.details` object (e.g. `{ field, badIds }` on a VALIDATION_ERROR), if present. */
+export function getApiErrorDetails(error: unknown): Record<string, unknown> | undefined {
+  const details = (getErrorEnvelope(error) as { details?: unknown } | undefined)?.details
+  return details && typeof details === "object" ? (details as Record<string, unknown>) : undefined
+}
+
 function getErrorEnvelope(error: unknown): { code?: unknown; message?: unknown } | undefined {
   if (!error || typeof error !== "object" || !("data" in error)) return undefined
   const data = (error as { data?: unknown }).data

@@ -1,4 +1,5 @@
 import { baseApi } from "./baseApi"
+import type { MyProject } from "@/lib/crm/types"
 
 export type ListingStatus = "draft" | "pending_review" | "live" | "rejected" | "expired" | "removed" | string
 
@@ -43,6 +44,8 @@ export type Listing = {
   updatedAt: string
   /** Cover first. Empty/absent if nothing's been uploaded yet. */
   media?: ListingMedia[]
+  /** Amenity ids (GET /amenities), saved with step 3. Absent on listings saved before amenities existed. */
+  amenityIds?: string[]
 }
 
 export type ListingMedia = {
@@ -73,7 +76,8 @@ export type Step2Body = {
   lat?: number
   lng?: number
 }
-export type Step3Body = { areaSqft?: number; description?: string }
+/** amenityIds replaces the whole set; [] clears it; leaving it out keeps what was saved. */
+export type Step3Body = { areaSqft?: number; description?: string; amenityIds?: string[] }
 
 export type UploadTicket = { signature: string; timestamp: number; api_key: string; cloud_name: string; folder: string }
 
@@ -91,7 +95,8 @@ export type BuilderProfile = {
   isFeatured?: boolean
   badge?: string | null
   projectCount?: number
-  projects?: Project[]
+  /** GET /builders/{slug} (live 26 Dec, CRM spec B4): summary rows, same shape as GET /projects/mine. */
+  projects?: (Project | MyProject)[]
 }
 
 export type BuilderProfileBody = {

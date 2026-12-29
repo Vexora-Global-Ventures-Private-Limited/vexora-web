@@ -10,8 +10,9 @@ import { isUnsignedUploadConfigured } from "@/lib/cloudinary"
 import { ImageUploadButton } from "@/components/site/image-upload-button"
 import { ListingPhotos } from "@/components/listings/listing-photos"
 import { formatPaise, propertyTypeLabel } from "@/lib/api-mappers"
-import { getApiErrorCode, getApiErrorMessage } from "@/lib/api-error"
-import { useGetActiveLocationsQuery, useGetPublicConfigQuery } from "@/store/api/searchApi"
+import { getApiErrorCode, getApiErrorDetails, getApiErrorMessage } from "@/lib/api-error"
+import { useGetActiveLocationsQuery, useGetAmenitiesQuery, useGetPublicConfigQuery } from "@/store/api/searchApi"
+import { AmenityPicker } from "@/components/property/amenities"
 import {
   useCreateListingMutation,
   useSaveListingMediaMutation,
@@ -50,7 +51,7 @@ import {
  *
  *   1 Basics   → POST /listings (new) + PATCH /steps/1
  *   2 Location → PATCH /steps/2
- *   3 Details  → PATCH /steps/3
+ *   3 Details  → PATCH /steps/3 (area, description, amenityIds)
  *   4 Photos   → POST /listings/media/sign, then POST /listings/:id/media
  *   5 Review   → POST /listings/:id/submit
  *
@@ -180,6 +181,16 @@ export function ListingWizard({ draft }: { draft?: Listing | null }) {
     const firstInvalid = ([1, 2, 3] as const).find((s) => !stepIsValid(s, saved, []))
     return firstInvalid && firstInvalid < resumeAt ? firstInvalid : resumeAt
   })
+  // Amenity ids, saved with step 3. `amenitiesTouched` guards against wiping
+  // saved amenities: a listing read back without `amenityIds` (saved before
+  // amenities existed) only sends the field once the seller changes it.
+  const [amenityIds, setAmenityIds] = useState<string[]>(() => draft?.amenityIds ?? [])
+  const [amenitiesTouched, setAmenitiesTouched] = useState(false)
+  const pickAmenities = (ids: string[]) => {
+    setAmenityIds(ids)
+    setAmenitiesTouched(true)
+    setError(null)
+  }
   const [photos, setPhotos] = useState<string[]>([])
   const [brokenPhotos, setBrokenPhotos] = useState<string[]>([])
   const [photoUrl, setPhotoUrl] = useState("")
@@ -198,6 +209,12 @@ export function ListingWizard({ draft }: { draft?: Listing | null }) {
 
   const { data: config, isError: configFailed, refetch: refetchConfig } = useGetPublicConfigQuery()
   const { data: locations } = useGetActiveLocationsQuery()
+  const {
+    data: amenities,
+    isLoading: amenitiesLoading,
+    isError: amenitiesFailed,
+    refetch: refetchAmenities,
+  } = useGetAmenitiesQuery()
   const [createListing, createState] = useCreateListingMutation()
   const [updateStep, updateState] = useUpdateListingStepMutation()
   const [signMedia] = useSignListingMediaMutation()
@@ -272,8 +289,14 @@ export function ListingWizard({ draft }: { draft?: Listing | null }) {
 
   // Unsaved edits on the current step — warn before the tab is closed.
   const saved = formFromListing(listing)
+  const savedAmenityIds = listing?.amenityIds ?? []
+  const amenitiesChanged =
+    amenitiesTouched &&
+    (amenityIds.length !== savedAmenityIds.length || amenityIds.some((id) => !savedAmenityIds.includes(id)))
   const dirty =
-    (step <= 3 && STEP_FIELDS[step as 1 | 2 | 3].some((k) => form[k].trim() !== saved[k].trim())) || (step === 4 && photos.length > 0)
+    (step <= 3 && STEP_FIELDS[step as 1 | 2 | 3].some((k) => form[k].trim() !== saved[k].trim())) ||
+    (step === 3 && amenitiesChanged) ||
+    (step === 4 && photos.length > 0)
   useEffect(() => {
     if (!dirty || outcome) return
     const warn = (e: BeforeUnloadEvent) => {
@@ -289,6 +312,13 @@ export function ListingWizard({ draft }: { draft?: Listing | null }) {
     if (code === "BHK_NOT_ALLOWED") return setError("That BHK option isn't available — please pick another.")
     if (code === "PROPERTY_TYPE_NOT_ALLOWED") return setError("That property type isn't available any more — please pick another.")
     if (code === "FORBIDDEN") return setError("This listing belongs to another account.")
+    // 422 { details: { field: "amenityIds", badIds } } — an amenity was switched off meanwhile.
+    if (code === "VALIDATION_ERROR" && getApiErrorDetails(err)?.field === "amenityIds") {
+      const badIds = getApiErrorDetails(err)?.badIds
+      if (Array.isArray(badIds)) setAmenityIds((ids) => ids.filter((id) => !badIds.includes(id)))
+      refetchAmenities()
+      return setError("Some amenities you picked are no longer available, so we've unticked them. Please check your picks and save again.")
+    }
     if (code === "CONFLICT" && /submitted/i.test(getApiErrorMessage(err) ?? "")) {
       return setError("This listing has already been submitted and can't be edited.")
     }
@@ -341,9 +371,15 @@ export function ListingWizard({ draft }: { draft?: Listing | null }) {
         const updated = await updateStep({
           id: current._id,
           step: 3,
-          body: compact({ areaSqft: Number(form.areaSqft), description: form.description.trim() }),
+          body: {
+            ...compact({ areaSqft: Number(form.areaSqft), description: form.description.trim() }),
+            // Replaces the whole set ([] clears it) — sent only when it's known.
+            ...(amenitiesTouched || listing?.amenityIds !== undefined ? { amenityIds } : {}),
+          },
         }).unwrap()
         setListing(updated)
+        if (updated.amenityIds) setAmenityIds(updated.amenityIds)
+        setAmenitiesTouched(false)
       } else if (step === 4 && current) {
         if (photos.length > 0) {
           // Uploaded photos are already on Cloudinary (uploaded when picked),
@@ -698,6 +734,31 @@ export function ListingWizard({ draft }: { draft?: Listing | null }) {
                 </span>
               </div>
             </div>
+            <div>
+              <div className="flex items-baseline justify-between gap-3">
+                <p className={labelClass}>Amenities (optional)</p>
+                {amenityIds.length > 0 && (
+                  <span className="text-[11px] text-brand-muted-foreground">{amenityIds.length} selected</span>
+                )}
+              </div>
+              <div className="mt-2">
+                {amenitiesLoading ? (
+                  <p className="text-xs text-brand-muted-foreground">Loading amenities…</p>
+                ) : amenitiesFailed ? (
+                  <p className="text-xs text-brand-muted-foreground">
+                    Couldn&apos;t load the amenities list.{" "}
+                    <button type="button" onClick={() => refetchAmenities()} className="font-semibold underline">
+                      Try again
+                    </button>{" "}
+                    — or save this step now and add them later.
+                  </p>
+                ) : amenities && amenities.length > 0 ? (
+                  <AmenityPicker amenities={amenities} selected={amenityIds} onChange={pickAmenities} disabled={busy} />
+                ) : (
+                  <p className="text-xs text-brand-muted-foreground">No amenities are available to pick yet.</p>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -815,6 +876,17 @@ export function ListingWizard({ draft }: { draft?: Listing | null }) {
                 onEdit={() => setStep(2)}
               />
               <ReviewItem label="Photos" value={photosAlreadySaved ? "Saved" : "Not added"} onEdit={() => setStep(4)} />
+              <ReviewItem
+                label="Amenities"
+                className="sm:col-span-3"
+                value={
+                  amenityIds.length === 0
+                    ? "None added"
+                    : (amenities ?? []).filter((a) => amenityIds.includes(a._id)).map((a) => a.name).join(", ") ||
+                      `${amenityIds.length} selected`
+                }
+                onEdit={() => setStep(3)}
+              />
             </dl>
             {listing.description && <p className="mt-4 whitespace-pre-line break-words text-sm text-brand-secondary/75">{listing.description}</p>}
             <p className="mt-5 border border-brand-border bg-brand-tertiary/40 p-3 text-xs text-brand-secondary/70">
@@ -873,9 +945,9 @@ export function ListingWizard({ draft }: { draft?: Listing | null }) {
   )
 }
 
-function ReviewItem({ label, value, onEdit }: { label: string; value: ReactNode; onEdit?: () => void }) {
+function ReviewItem({ label, value, onEdit, className }: { label: string; value: ReactNode; onEdit?: () => void; className?: string }) {
   return (
-    <div>
+    <div className={className}>
       <dt className={cn(labelClass, "flex items-center gap-2")}>
         {label}
         {onEdit && (

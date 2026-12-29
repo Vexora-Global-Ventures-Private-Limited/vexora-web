@@ -1,5 +1,9 @@
 import { formatPaise } from "@/lib/api-mappers"
 import type { Project, Unit } from "@/store/api/listingsApi"
+import type { MyProject } from "@/lib/crm/types"
+
+/** GET /projects/mine (CRM spec B4) rows carry counts, not towers. */
+const isSummary = (p: Project | MyProject): p is MyProject => "unitCount" in p
 
 /** Real project ids are Mongo ObjectIds — anything else is a prototype mock id
  *  (the backend 500s on a malformed id, so never send one). */
@@ -9,7 +13,12 @@ export function projectUnits(project: Project): Unit[] {
   return (project.towers ?? []).flatMap((t) => t.units ?? [])
 }
 
-export function projectPriceRange(project: Project): string {
+export function projectPriceRange(project: Project | MyProject): string {
+  if (isSummary(project)) {
+    const { priceMinPaise: min, priceMaxPaise: max } = project
+    if (!min || !max) return "Price on request"
+    return min === max ? formatPaise(min) : `${formatPaise(min)} – ${formatPaise(max)}`
+  }
   const prices = projectUnits(project)
     .map((u) => u.pricePaise)
     .filter((p) => p > 0)
@@ -19,7 +28,9 @@ export function projectPriceRange(project: Project): string {
   return min === max ? formatPaise(min) : `${formatPaise(min)} – ${formatPaise(max)}`
 }
 
-export function projectInventorySummary(project: Project) {
+export function projectInventorySummary(project: Project | MyProject) {
+  if (isSummary(project))
+    return { towers: project.towerCount, units: project.unitCount, available: project.unitsByStatus.available, bhks: [] as number[] }
   const units = projectUnits(project)
   return {
     towers: project.towers?.length ?? 0,

@@ -38,6 +38,17 @@ export type SearchDocument = {
   created_at: number
   /** Real image URLs, cover first. Empty array if the listing has none yet. */
   photos: string[]
+  /** GET /properties/:slug only (not on search hits): the seller's amenities, active ones only. */
+  amenities?: Amenity[]
+}
+
+/** GET /amenities — the admin-managed master list (active only, sorted by category then name). */
+export type Amenity = {
+  _id: string
+  name: string
+  /** Icon key, e.g. "lift", "pool" — mapped to an icon in components/property/amenities.tsx. */
+  icon: string
+  category?: string
 }
 
 export type SearchSort = "relevance" | "price_asc" | "price_desc" | "newest"
@@ -115,6 +126,12 @@ export const searchApi = baseApi.injectEndpoints({
       transformResponse: (res: { data: { locations: Location[] } }) => res.data.locations,
       keepUnusedDataFor: 3600,
     }),
+    // Public, rarely changes — cache it like the Location Master.
+    getAmenities: builder.query<Amenity[], void>({
+      query: () => ({ url: "/api/v1/amenities" }),
+      transformResponse: (res: { data: { amenities: Amenity[] } }) => res.data.amenities,
+      keepUnusedDataFor: 3600,
+    }),
   }),
 })
 
@@ -124,4 +141,5 @@ export const {
   useGetPropertyBySlugQuery,
   useGetPublicConfigQuery,
   useGetActiveLocationsQuery,
+  useGetAmenitiesQuery,
 } = searchApi

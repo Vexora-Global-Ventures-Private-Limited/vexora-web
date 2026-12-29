@@ -16,6 +16,7 @@ import { propertyTypeLabel } from "@/lib/api-mappers"
 import { useGetPublicConfigQuery } from "@/store/api/searchApi"
 import {
   SuggestionList,
+  type Suggestion,
   resolveSearchText,
   useCityNames,
   useSearchSuggestions,
@@ -160,9 +161,10 @@ export function Hero() {
   }
 
   const listId = useId()
-  const pickSuggestion = (s: string) => {
-    setLocation(s)
-    handleSearch(s)
+  // A suggestion is a specific listing — open it directly.
+  const pickSuggestion = (s: Suggestion) => {
+    setLocation(s.title)
+    router.push(ROUTES.propertyDetail(s.slug))
   }
   const keys = useSuggestionKeys({ suggestions, onPick: pickSuggestion, onSubmit: () => handleSearch() })
   const showList = locationFocused && keys.open && suggestions.length > 0

@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { Lock, Bell, GripVertical, Table2, Kanban, Search, X, RefreshCw } from "lucide-react"
 import {
@@ -53,6 +53,12 @@ import { LeadDetailSheet } from "@/components/dashboards/lead-detail-sheet"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
+import { useCrmFeature } from "@/lib/crm/demo-mode"
+import { useGetTagsQuery } from "@/store/api/crmApi"
+import { BulkBar, EMPTY_PRO, ProFilterBar, TodayStrip, proParams, type ProFilters } from "@/components/crm/pro/pipeline-tools"
+import { TagChip } from "@/components/crm/pro/shared"
+import { AccountSwitcher } from "@/components/crm/pro/account-switcher"
+import { PRIORITY_LABEL, PRIORITY_TONE, followUpLabel } from "@/components/crm/crm-lead"
 
 type ViewMode = "table" | "kanban"
 type Column = { id: string; label: string }
@@ -84,6 +90,20 @@ export function LeadsTab({ tier }: { tier: Tier }) {
   const [channel, setChannel] = useState<LeadChannel | "all">("all")
   const [column, setColumn] = useState<string>("all")
   const [listingId, setListingId] = useState<string>("all")
+  // Phase 2/3 (CRM spec C5/D2) — each only applies when its backend is live or in demo mode.
+  const can = {
+    search: useCrmFeature("search"),
+    props: useCrmFeature("leadProps"),
+    tags: useCrmFeature("tags"),
+    team: useCrmFeature("team"),
+    projects: useCrmFeature("projectEnquiries"),
+  }
+  const [pro, setPro] = useState<ProFilters>(EMPTY_PRO)
+  const [searchDraft, setSearchDraft] = useState("")
+  useEffect(() => {
+    const t = window.setTimeout(() => setPro((p) => (p.q === searchDraft ? p : { ...p, q: searchDraft })), 350)
+    return () => window.clearTimeout(t)
+  }, [searchDraft])
   // The seller's own listings, for the "by listing" filter (first 100 —
   // the largest plan, Venus, allows 100 listings).
   const { data: myListings } = useGetMyListingsQuery({ limit: 100 }, { skip: !user?.id })
@@ -105,11 +125,13 @@ export function LeadsTab({ tier }: { tier: Tier }) {
     channel: channel === "all" ? undefined : channel,
     listingId: listingId === "all" ? undefined : listingId,
     ...(column === "all" ? {} : isKanbanTier ? { stageId: column } : { status: column as MercuryStatus }),
+    ...proParams(pro, can),
   }
   const columns: Column[] = isKanbanTier
     ? stages.map((s) => ({ id: s._id, label: s.name }))
     : MERCURY_STATUSES.map((s) => ({ id: s, label: MERCURY_STATUS_LABEL[s] }))
-  const hasActiveFilters = delivery !== "all" || channel !== "all" || column !== "all" || listingId !== "all"
+  const hasActiveFilters =
+    delivery !== "all" || channel !== "all" || column !== "all" || listingId !== "all" || JSON.stringify(pro) !== JSON.stringify(EMPTY_PRO)
 
   const resetFilters = () => {
     setDelivery("all")
@@ -128,7 +150,9 @@ export function LeadsTab({ tier }: { tier: Tier }) {
           </div>
         )}
       </Header>
+      <AccountSwitcher />
       {(summary?.undeliveredCount ?? 0) > 0 && <UndeliveredBanner count={summary!.undeliveredCount} />}
+      <TodayStrip onFollowUp={(followUp) => setPro((p) => ({ ...p, followUp }))} />
       {isKanbanTier && stagesError && (
         <p className="text-xs font-semibold text-red-500">
           Couldn&apos;t load your pipeline stages — showing leads without the Kanban board.
@@ -206,8 +230,34 @@ export function LeadsTab({ tier }: { tier: Tier }) {
         )}
       </div>
 
+      <ProFilterBar
+        value={pro}
+        onChange={(f) => {
+          setPro(f)
+          setSearchDraft(f.q)
+        }}
+        baseFilters={{ delivery: filters.delivery, channel: filters.channel, listingId: filters.listingId, stageId: filters.stageId, status: filters.status }}
+        isKanbanTier={isKanbanTier}
+        isVenus={tier === "V"}
+      />
+
+      {can.search && (
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-brand-secondary/40" />
+          <Input
+            value={searchDraft}
+            onChange={(e) => setSearchDraft(e.target.value)}
+            maxLength={80}
+            placeholder="Search all leads — buyer name, last 4 digits of mobile, property or message…"
+            className="h-9 bg-card pl-8 text-sm"
+            aria-label="Search all leads"
+          />
+        </div>
+      )}
+
       {/* Remounts on every filter change so the cursor list starts fresh. */}
       <LeadPipeline
+        serverSearch={can.search}
         key={JSON.stringify(filters)}
         tier={tier}
         view={effectiveView}
@@ -258,6 +308,7 @@ export function UndeliveredBanner({ count }: { count: number }) {
 }
 
 function LeadPipeline({
+  serverSearch,
   tier,
   view,
   filters,
@@ -271,6 +322,7 @@ function LeadPipeline({
   stages: CrmStage[]
   columns: Column[]
   hasActiveFilters: boolean
+  serverSearch: boolean
 }) {
   const isKanbanTier = tier === "J" || tier === "V"
   const [triggerLeads] = useLazyGetCrmLeadsQuery()
@@ -283,6 +335,12 @@ function LeadPipeline({
   const [moveError, setMoveError] = useState<string | null>(null)
 
   const rows = useMemo(() => items.map(toCrmLeadRow), [items])
+  const canBulk = useCrmFeature("bulk")
+  const [selected, setSelected] = useState<string[]>([])
+  const toggleSelected = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
+  // Phase 2/3 edits made in the lead sheet — show them without a reload.
+  const replaceLead = (updated: Lead) =>
+    setItems((prev) => prev.map((l) => (l._id === (updated as { _id: string })._id ? ({ ...l, ...updated } as Lead) : l)))
   const [search, setSearch] = useState("")
   const visibleRows = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -351,6 +409,7 @@ function LeadPipeline({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
+        {!serverSearch && (
         <div className="relative min-w-[200px] flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-brand-secondary/40" />
           <Input
@@ -360,6 +419,8 @@ function LeadPipeline({
             className="h-9 bg-card pl-8 text-sm"
           />
         </div>
+        )}
+        {serverSearch && <div className="flex-1" />}
         <span className="shrink-0 text-xs text-brand-muted-foreground">
           {visibleRows.length} lead{visibleRows.length === 1 ? "" : "s"}
           {nextCursor ? " loaded" : ""}
@@ -374,6 +435,18 @@ function LeadPipeline({
       </div>
 
       {moveError && <p className="text-xs font-semibold text-red-500">{moveError}</p>}
+      {canBulk && (
+        <BulkBar
+          selected={selected}
+          isKanbanTier={isKanbanTier}
+          stages={stages}
+          onClear={() => setSelected([])}
+          onDone={() => {
+            setSelected([])
+            reload()
+          }}
+        />
+      )}
       {selectedId && !listedLead && leadNotFound && (
         <p className="text-xs font-semibold text-red-500">
           That lead couldn&apos;t be opened — it may have been removed.{" "}
@@ -394,6 +467,10 @@ function LeadPipeline({
           tier={tier}
           stages={stages}
           onSelect={setSelectedId}
+          selectable={canBulk}
+          selected={selected}
+          onToggle={toggleSelected}
+          onToggleAll={(ids) => setSelected((s) => (ids.every((id) => s.includes(id)) ? s.filter((x) => !ids.includes(x)) : Array.from(new Set([...s, ...ids]))))}
           emptyLabel={
             hasActiveFilters || search
               ? "No leads match your filters."
@@ -439,6 +516,7 @@ function LeadPipeline({
         open={selectedId !== null && selectedLead !== null}
         onOpenChange={(open) => !open && setSelectedId(null)}
         onMove={move}
+        onLeadChanged={replaceLead}
       />
     </div>
   )
@@ -485,14 +563,46 @@ function LeadsTable({
   stages,
   onSelect,
   emptyLabel,
+  selectable,
+  selected = [],
+  onToggle,
+  onToggleAll,
 }: {
   rows: CrmLeadRow[]
   tier: Tier
   stages: CrmStage[]
   onSelect: (id: string) => void
   emptyLabel: string
+  selectable?: boolean
+  selected?: string[]
+  onToggle?: (id: string) => void
+  onToggleAll?: (ids: string[]) => void
 }) {
+  const showProps = useCrmFeature("leadProps")
+  const showTags = useCrmFeature("tags")
+  const { data: tags = [] } = useGetTagsQuery(undefined, { skip: !showTags })
+  const selectableIds = rows.filter((r) => r.delivery === "delivered").map((r) => r.id)
+  const allOn = selectableIds.length > 0 && selectableIds.every((id) => selected.includes(id))
   const columns: DataTableColumn<CrmLeadRow>[] = [
+    ...(selectable
+      ? [
+          {
+            key: "select",
+            header: "",
+            render: (r: CrmLeadRow) =>
+              r.delivery === "delivered" ? (
+                <input
+                  type="checkbox"
+                  checked={selected.includes(r.id)}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={() => onToggle?.(r.id)}
+                  aria-label={`Select lead${r.buyerName ? ` from ${r.buyerName}` : ""}`}
+                  className="h-4 w-4 accent-brand-primary"
+                />
+              ) : null,
+          } satisfies DataTableColumn<CrmLeadRow>,
+        ]
+      : []),
     {
       key: "buyer",
       header: "Buyer",
@@ -518,6 +628,39 @@ function LeadsTable({
       header: "Status",
       render: (r) => <StatusCell row={r} tier={tier} stages={stages} />,
     },
+    ...(showProps
+      ? [
+          {
+            key: "followUp",
+            header: "Follow-up",
+            render: (r: CrmLeadRow) => {
+              const f = followUpLabel(r.followUpAt)
+              return f ? <StatusPill tone={f.tone}>{f.text}</StatusPill> : <span className="text-brand-secondary/35">—</span>
+            },
+          } satisfies DataTableColumn<CrmLeadRow>,
+          {
+            key: "priority",
+            header: "Priority",
+            render: (r: CrmLeadRow) =>
+              r.priority ? <StatusPill tone={PRIORITY_TONE[r.priority]}>{PRIORITY_LABEL[r.priority]}</StatusPill> : <span className="text-brand-secondary/35">—</span>,
+          } satisfies DataTableColumn<CrmLeadRow>,
+        ]
+      : []),
+    ...(showTags
+      ? [
+          {
+            key: "tags",
+            header: "Tags",
+            render: (r: CrmLeadRow) => (
+              <span className="flex flex-wrap gap-1">
+                {tags.filter((t) => r.tagIds.includes(t._id)).map((t) => (
+                  <TagChip key={t._id} tag={t} />
+                ))}
+              </span>
+            ),
+          } satisfies DataTableColumn<CrmLeadRow>,
+        ]
+      : []),
     {
       key: "createdAt",
       header: "Received",
@@ -526,6 +669,13 @@ function LeadsTable({
   ]
 
   return (
+    <>
+    {selectable && selectableIds.length > 0 && (
+      <label className="flex items-center gap-2 text-xs text-brand-secondary/70">
+        <input type="checkbox" checked={allOn} onChange={() => onToggleAll?.(selectableIds)} className="h-4 w-4 accent-brand-primary" />
+        Select all {selectableIds.length} shown
+      </label>
+    )}
     <DataTable
       columns={columns}
       rows={rows}
@@ -534,6 +684,7 @@ function LeadsTable({
       onRowClick={(r) => onSelect(r.id)}
       rowLabel={(r) => `Open lead${r.delivery === "delivered" && r.buyerName ? ` from ${r.buyerName}` : ""} on ${listingLabel(r)}`}
     />
+    </>
   )
 }
 
@@ -704,6 +855,7 @@ function LeadCard({ row, dragging }: { row: CrmLeadRow; dragging?: boolean }) {
           <div className="mt-1 flex items-center gap-1.5 text-[10px] text-brand-secondary/45">
             <Bell className="h-2.5 w-2.5" /> {timeAgo(row.createdAt)} · {CHANNEL_LABEL[row.channel]}
           </div>
+          <CardBadges row={row} />
         </>
       ) : (
         <>
@@ -723,5 +875,18 @@ function MaskedLabel() {
     <span className="inline-flex items-center gap-1 text-red-700 dark:text-red-400">
       <Lock className="h-3 w-3" /> Masked
     </span>
+  )
+}
+
+/** Follow-up / priority / open-task badges on a board card (Phase 2 data). */
+function CardBadges({ row }: { row: CrmLeadRow }) {
+  const f = followUpLabel(row.followUpAt)
+  if (!f && !row.priority && !row.openTaskCount) return null
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1">
+      {row.priority && <StatusPill tone={PRIORITY_TONE[row.priority]}>{PRIORITY_LABEL[row.priority]}</StatusPill>}
+      {f && <StatusPill tone={f.tone}>{f.text}</StatusPill>}
+      {row.openTaskCount > 0 && <StatusPill tone="neutral">{row.openTaskCount} task{row.openTaskCount === 1 ? "" : "s"}</StatusPill>}
+    </div>
   )
 }

@@ -9,6 +9,10 @@ import { useNav } from "@/lib/nav-store"
 import { placeholderImages } from "@/lib/api-mappers"
 import { getApiErrorCode } from "@/lib/api-error"
 import { useGetBuilderBySlugQuery, useGetMyBuilderProfileQuery } from "@/store/api/listingsApi"
+import { useGetMyProjectsQuery } from "@/store/api/crmApi"
+import { useCrmFeature } from "@/lib/crm/demo-mode"
+import type { MyProject } from "@/lib/crm/types"
+import type { Project } from "@/store/api/listingsApi"
 import { BuilderProfileForm } from "@/components/listings/builder-profile-form"
 import { projectInventorySummary, projectPriceRange } from "@/components/listings/project-helpers"
 
@@ -39,6 +43,8 @@ export function ProjectsTab() {
     skip: !profile?.slug,
     refetchOnMountOrArgChange: true,
   })
+  const canMine = useCrmFeature("projectsMine")
+  const { data: myProjects } = useGetMyProjectsQuery(undefined, { skip: !canMine || !profile })
 
   if (!user?.id) {
     return (
@@ -84,7 +90,9 @@ export function ProjectsTab() {
     )
   }
 
-  const projects = fullProfile?.projects ?? profile.projects ?? []
+  // GET /projects/mine (spec B4) once it's live; until then the builder page's
+  // `projects` (which the live backend doesn't send yet — so this shows 0).
+  const projects: (Project | MyProject)[] = canMine && myProjects ? myProjects : (fullProfile?.projects ?? profile.projects ?? [])
   const filtered = projects.filter((p) => {
     const q = query.trim().toLowerCase()
     return !q || p.name.toLowerCase().includes(q) || `${p.locality} ${p.city}`.toLowerCase().includes(q)

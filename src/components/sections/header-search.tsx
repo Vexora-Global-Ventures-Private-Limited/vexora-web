@@ -8,6 +8,7 @@ import { ROUTES } from "@/lib/routes"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
   SuggestionList,
+  type Suggestion,
   useCityNames,
   useSearchSuggestions,
   useSuggestionKeys,
@@ -34,9 +35,10 @@ export function HeaderSearch({ className }: HeaderSearchProps) {
   const submit = (q = text) => {
     router.push(ROUTES.propertiesSearch({ q: q.trim() || undefined, city: city !== "All" ? city : undefined }))
   }
-  const pick = (s: string) => {
-    setText(s)
-    submit(s)
+  // A suggestion is a specific listing — open it directly.
+  const pick = (s: Suggestion) => {
+    setText(s.title)
+    router.push(ROUTES.propertyDetail(s.slug))
   }
   const keys = useSuggestionKeys({ suggestions, onPick: pick, onSubmit: () => submit() })
   const showList = focused && keys.open && suggestions.length > 0

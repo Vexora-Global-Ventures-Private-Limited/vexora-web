@@ -1,4 +1,5 @@
-import type { CrmStage, Lead, LeadChannel, LeadDelivery, MercuryStatus } from "@/store/api/leadsApi"
+import type { CrmStage, Lead, LeadActivity, LeadChannel, LeadDelivery, MercuryStatus } from "@/store/api/leadsApi"
+import type { CustomFieldValue, Priority, TagColor } from "@/lib/crm/types"
 
 /**
  * One CRM row, flattened for display. GET /crm/leads enriches each lead with
@@ -23,6 +24,17 @@ export type CrmLeadRow = {
   message: string | null
   preferredTime: string | null
   createdAt: string
+  // Phase 2/3 properties (CRM spec §2.1) — empty until the backend sends them.
+  projectId: string | null
+  projectName: string | null
+  followUpAt: string | null
+  followUpNote: string | null
+  priority: Priority | null
+  tagIds: string[]
+  assigneeId: string | null
+  openTaskCount: number
+  customFields: Record<string, CustomFieldValue>
+  coBrokerName: string | null
 }
 
 type Loose = Record<string, unknown>
@@ -47,10 +59,110 @@ export function toCrmLeadRow(lead: Lead): CrmLeadRow {
     channel: lead.channel,
     delivery: lead.delivery,
     status: lead.mercuryStatus ?? "new",
-    stageId: str(raw.stageId),
+    // A4 renamed crmStageId → stageId on list rows; GET /leads/{id} may still send the old name.
+    stageId: str(raw.stageId) ?? str(raw.crmStageId),
     message: str(lead.message),
     preferredTime: str(lead.preferredTime),
     createdAt: lead.createdAt,
+    projectId: str(raw.projectId) ?? str(obj(raw.project)?._id),
+    projectName: str(obj(raw.project)?.name),
+    followUpAt: str(raw.followUpAt),
+    followUpNote: str(raw.followUpNote),
+    priority: raw.priority === "low" || raw.priority === "medium" || raw.priority === "high" ? raw.priority : null,
+    tagIds: Array.isArray(raw.tagIds) ? (raw.tagIds as unknown[]).filter((t): t is string => typeof t === "string") : [],
+    assigneeId: str(raw.assigneeId),
+    openTaskCount: typeof raw.openTaskCount === "number" ? raw.openTaskCount : 0,
+    customFields: (obj(raw.customFields) ?? {}) as Record<string, CustomFieldValue>,
+    coBrokerName: str(obj(raw.coBroker)?.name),
+  }
+}
+
+export const PRIORITY_LABEL: Record<Priority, string> = { high: "High", medium: "Medium", low: "Low" }
+export const PRIORITY_TONE: Record<Priority, "danger" | "warning" | "neutral"> = { high: "danger", medium: "warning", low: "neutral" }
+
+/** Tailwind classes per tag / stage colour key (spec §2.2). */
+export const TAG_CLASS: Record<TagColor, string> = {
+  gray: "border-zinc-300 bg-zinc-100 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300",
+  red: "border-red-200 bg-red-50 text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300",
+  orange: "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-900/60 dark:bg-orange-950/50 dark:text-orange-300",
+  amber: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300",
+  green: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300",
+  teal: "border-teal-200 bg-teal-50 text-teal-700 dark:border-teal-900/60 dark:bg-teal-950/50 dark:text-teal-300",
+  blue: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900/60 dark:bg-sky-950/50 dark:text-sky-300",
+  purple: "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900/60 dark:bg-violet-950/50 dark:text-violet-300",
+}
+
+/** "Due today", "Overdue · 2h", "In 3 days"… for a follow-up date. */
+export function followUpLabel(iso: string | null): { text: string; tone: "danger" | "warning" | "info" } | null {
+  if (!iso) return null
+  const t = new Date(iso).getTime()
+  if (Number.isNaN(t)) return null
+  const now = Date.now()
+  const today = new Date()
+  const endOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime()
+  if (t < now) return { text: `Overdue · ${timeAgo(iso).replace(" ago", "")}`, tone: "danger" }
+  if (t < endOfToday)
+    return { text: `Today ${new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}`, tone: "warning" }
+  const days = Math.ceil((t - endOfToday) / 86_400_000)
+  return { text: days <= 1 ? "Tomorrow" : `In ${days} days`, tone: "info" }
+}
+
+const fmtDuration = (sec: unknown) => {
+  const s = Number(sec)
+  if (!Number.isFinite(s)) return ""
+  return `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, "0")}s`
+}
+
+/** Human text for a timeline row, for every activity type in the spec (§2.1). */
+export function describeActivity(a: LeadActivity): { title: string; detail?: string; kind: "note" | "system" | "call" | "change" } {
+  const p = (a.payload ?? {}) as Record<string, unknown>
+  const s = (v: unknown) => (v == null || v === "" ? "—" : Array.isArray(v) ? v.join(", ") : String(v))
+  switch (a.type) {
+    case "note":
+      return { title: a.note ?? s(p.note), kind: "note" }
+    case "created":
+      return { title: "Lead received", kind: "system" }
+    case "status_changed":
+    case "stage_changed":
+      return { title: `Moved ${p.from ? `from ${s(p.from)} ` : ""}to ${s(p.to)}`, kind: "change" }
+    case "call_completed":
+      return {
+        title: p.status === "answered" ? `Call answered · ${fmtDuration(p.durationSec)}` : `Call ${s(p.status)}`,
+        kind: "call",
+      }
+    case "whatsapp_opened":
+      return { title: "WhatsApp reply opened", kind: "change" }
+    case "follow_up_set":
+      return {
+        title: p.followUpAt ? `Follow-up set for ${new Date(String(p.followUpAt)).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` : "Follow-up cleared",
+        detail: p.followUpNote ? s(p.followUpNote) : undefined,
+        kind: "change",
+      }
+    case "priority_changed":
+      return { title: `Priority ${p.to ? `set to ${s(p.to)}` : "cleared"}`, kind: "change" }
+    case "tags_changed": {
+      const added = (p.added as unknown[]) ?? []
+      const removed = (p.removed as unknown[]) ?? []
+      return { title: [added.length ? `Tagged ${s(added)}` : "", removed.length ? `Removed ${s(removed)}` : ""].filter(Boolean).join(" · ") || "Tags changed", kind: "change" }
+    }
+    case "task_added":
+      return { title: `Task added: ${s(p.title)}`, kind: "change" }
+    case "task_done":
+      return { title: `Task done: ${s(p.title)}`, kind: "change" }
+    case "field_changed":
+      return { title: `${s(p.label ?? p.key)}: ${s(p.to)}`, kind: "change" }
+    case "assigned":
+      return { title: p.toMemberId ? "Assigned to a team member" : "Unassigned", kind: "change" }
+    case "co_broker_added":
+      return { title: "Co-broker added", kind: "change" }
+    case "co_broker_removed":
+      return { title: "Co-broker removed", kind: "change" }
+    case "rule_applied":
+      return { title: `Automation: ${s(p.ruleName)}`, detail: s(p.action).replace(/_/g, " "), kind: "system" }
+    case "released":
+      return { title: "Unlocked after renewal", kind: "system" }
+    default:
+      return { title: a.note ?? s(p.note) ?? a.type ?? "Activity", kind: "system" }
   }
 }
 

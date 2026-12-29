@@ -4,22 +4,49 @@ import { popularCities } from "@/lib/vxp-data"
 import { useEffect, useState, type KeyboardEvent, useMemo } from "react"
 import { Search } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { cleanSuggestion } from "@/lib/api-mappers"
-import { useGetActiveLocationsQuery, useSuggestQuery } from "@/store/api/searchApi"
+import { displayTitle, formatLocation, formatPaise, propertyTypeLabel } from "@/lib/api-mappers"
+import { useGetActiveLocationsQuery, useSearchQuery } from "@/store/api/searchApi"
+
+/** One dropdown row: a listing, shown as a clean title plus a short detail line. */
+export type Suggestion = {
+  /** Listing slug — picking a suggestion opens this listing. */
+  slug: string
+  title: string
+  /** "2 BHK · Apartment · Mumbai · ₹ 50 L" */
+  meta: string
+}
 
 /**
- * Debounced GET /search/suggest. Below 2 characters nothing is requested at
- * all — matching the backend, which returns [] for those anyway. The
- * suggestions are listing TITLES, not place names.
+ * Debounced GET /search (limit 5) — the full listing documents, so each row
+ * can show BHK, type, place and price, not just a title string like
+ * /search/suggest gives. Below 2 characters nothing is requested.
  */
-export function useSearchSuggestions(input: string) {
+export function useSearchSuggestions(input: string): Suggestion[] {
   const [debounced, setDebounced] = useState(input.trim())
   useEffect(() => {
     const t = window.setTimeout(() => setDebounced(input.trim()), 250)
     return () => window.clearTimeout(t)
   }, [input])
-  const { data } = useSuggestQuery(debounced, { skip: debounced.length < 2 })
-  return debounced.length < 2 ? [] : (data ?? []).map(cleanSuggestion)
+  const skip = debounced.length < 2
+  const { currentData } = useSearchQuery({ q: debounced, limit: 5 }, { skip })
+  return useMemo(
+    () =>
+      skip
+        ? []
+        : (currentData?.hits ?? []).map((doc) => ({
+            slug: doc.slug,
+            title: displayTitle(doc.title),
+            meta: [
+              doc.bhk ? `${doc.bhk} BHK` : null,
+              propertyTypeLabel(doc.property_type),
+              formatLocation(doc),
+              formatPaise(doc.price),
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          })),
+    [skip, currentData],
+  )
 }
 
 /**
@@ -56,13 +83,15 @@ export function resolveSearchText(text: string, cities: string[]): { city?: stri
  * Enter picks the highlighted suggestion (or submits the typed text when
  * nothing is highlighted), Escape closes the list.
  */
+const slugsOf = (list: Suggestion[]) => list.map((s) => s.slug).join("\u0000")
+
 export function useSuggestionKeys({
   suggestions,
   onPick,
   onSubmit,
 }: {
-  suggestions: string[]
-  onPick: (s: string) => void
+  suggestions: Suggestion[]
+  onPick: (s: Suggestion) => void
   onSubmit: () => void
 }) {
   const [active, setActive] = useState(-1)
@@ -70,7 +99,7 @@ export function useSuggestionKeys({
   const count = suggestions.length
   // A new suggestion set (the user typed) clears the highlight and reopens the list.
   const [lastSet, setLastSet] = useState(suggestions)
-  if (lastSet !== suggestions && lastSet.join("\u0000") !== suggestions.join("\u0000")) {
+  if (lastSet !== suggestions && slugsOf(lastSet) !== slugsOf(suggestions)) {
     setLastSet(suggestions)
     setActive(-1)
     setDismissed(false)
@@ -107,8 +136,8 @@ export function SuggestionList({
 }: {
   /** Pair with the input's aria-controls; option ids derive from it. */
   id?: string
-  suggestions: string[]
-  onPick: (s: string) => void
+  suggestions: Suggestion[]
+  onPick: (s: Suggestion) => void
   active?: number
   className?: string
 }) {
@@ -124,7 +153,7 @@ export function SuggestionList({
       )}
     >
       {suggestions.map((s, i) => (
-        <li key={s} id={id ? `${id}-${i}` : undefined} role="option" aria-selected={i === active}>
+        <li key={s.slug} id={id ? `${id}-${i}` : undefined} role="option" aria-selected={i === active}>
           <button
             type="button"
             tabIndex={-1}
@@ -139,7 +168,10 @@ export function SuggestionList({
             )}
           >
             <Search className="h-3 w-3 shrink-0 text-brand-secondary/40" />
-            <span className="truncate">{s}</span>
+            <span className="flex min-w-0 flex-col text-left">
+              <span className="truncate">{s.title}</span>
+              <span className="truncate text-[11px] font-normal text-brand-secondary/55">{s.meta}</span>
+            </span>
           </button>
         </li>
       ))}
